@@ -17,8 +17,8 @@ The live e2e probe is the single arbiter of engine scope:
 * The suite must assert outcomes, not implementation: e.g. the identity suite
   validates the structural `PPM.Portable.<16-hex>.<identity>` contract via
   `GetCurrentProcessExplicitAppUserModelID`, not the hashing internals.
-* A boundary may only be re-introduced (e.g. from the `explore/sync-isolation`
-  branch) if the probe demonstrates a contract gap that existing boundaries
+* A boundary may only be re-introduced (e.g. the one ADR-004 preserves at commit
+  `96554ad`) if the probe demonstrates a contract gap that existing boundaries
   cannot resolve — never speculatively.
 * Engine code has no test doubles for platform behavior; verification runs
   against real Win32.

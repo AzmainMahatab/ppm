@@ -175,8 +175,8 @@ copy is deleted. Three consequences follow.
 ## 7. Intentional Non-Goals
 
 Kernel synchronization objects, named pipes, and host window discovery are **not**
-intercepted. An exploration of that boundary lives on the `explore/sync-isolation`
-branch. Resurrection policy: only if the live e2e probe demonstrates a contract gap
+intercepted. An exploration of that boundary is preserved at commit `96554ad`.
+Resurrection policy: only if the live e2e probe demonstrates a contract gap
 (i.e., a real application exhibits fixed-name single-instance or IPC collisions that
 the four path/identity boundaries cannot already resolve). See
 [ADR-004](docs/adr/004-reject-kernel-object-and-window-discovery-boundary.md) and

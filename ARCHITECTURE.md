@@ -129,9 +129,14 @@ records neither, and the merged index does not map back to a host index that cou
 Zero is the documented "unknown" here, not a fabricated value.
 
 Kernel synchronization objects, named pipes, and host window discovery are intentionally **not**
-intercepted. An exploration of that boundary (33 additional Win32 detours) is preserved on the
-`explore/sync-isolation` branch and can be resurrected if a real application exhibits fixed-name
-single-instance or IPC collisions.
+intercepted. An exploration of that boundary (33 additional Win32 detours) is preserved at commit
+`96554ad` and can be resurrected if a real application exhibits fixed-name single-instance or IPC
+collisions; [ADR-004](docs/adr/004-reject-kernel-object-and-window-discovery-boundary.md) lists
+what it learned.
+
+The registry is hooked at the Win32 layer, not in `ntdll.dll`. An early version detoured
+`NtOpenKey`, `NtClose` and the other native calls; the C runtime, the loader and COM call those
+during their own start-up, and applications aborted at launch with exit code 1.
 
 ---
 

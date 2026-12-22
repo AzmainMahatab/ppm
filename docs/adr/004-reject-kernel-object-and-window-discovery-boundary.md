@@ -1,6 +1,6 @@
 # ADR-004: Reject the Kernel-Object & Window-Discovery Boundary
 
-**Status**: Rejected for inclusion (exploration preserved)
+**Status**: Rejected for inclusion (exploration preserved in history)
 
 ## Context
 
@@ -24,9 +24,29 @@ largest application family self-resolves without this boundary.
 
 ## Consequences
 
-* The complete implementation, including its test suite, is preserved on the
-  `explore/sync-isolation` branch for surgical cherry-pick resurrection.
+* The complete implementation, including its test suite, is preserved in history at commit
+  `96554ad` (`crates/redirector/src/sync/`), removed again by `700c9c0`.
 * Resurrection is gated on evidence, per [ADR-005](005-e2e-probe-as-scope-arbiter.md):
   the live e2e probe must demonstrate a contract gap first.
 * Consequence for the taskbar monitor: with no window-discovery hooks present,
   the scoped shell-query exemption guard becomes moot and was removed.
+
+## What the exploration learned
+
+Findings from the August 2026 exploration, for whoever resurrects the boundary. They come from
+its notes and were not re-run since.
+
+* **The collision was reported once.** The notes describe a Tauri application whose portable copy
+  exited and brought the running host copy to the front: its single-instance check found the host's
+  named mutex, then its pipe, then its window (`FindWindowW`), and handed over with `WM_COPYDATA`.
+  They do not name the build or keep a capture, so this is a lead for the probe ADR-005 asks for,
+  not the evidence itself.
+* **Never rename a pipe that an uninjected child opens.** Chromium's sandboxed workers run without
+  the engine. Renaming the parent's `mojo.*` pipe left the child unable to find it and the parent
+  waiting forever in `WaitOnAddress`; `crashpad*` and PID-prefixed pipes need the same exemption.
+* **Never drop registered window messages (`0xC000`-`0xFFFF`).** COM, OLE, IME and WebView2
+  coordinate through them, and so does `TaskbarButtonCreated`, without which the badge disappears.
+  Only `WM_COPYDATA` to foreign windows was safe to drop.
+* **Exempt the shell's own windows from discovery filtering** (`Shell_TrayWnd`,
+  `Shell_SecondaryTrayWnd`, `Progman`, `WorkerW`, `#32768`). `ITaskbarList3::SetOverlayIcon` looks up
+  the taskbar with `FindWindowW` and fails with `0x80004005` when it is hidden.
