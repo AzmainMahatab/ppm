@@ -280,8 +280,7 @@ mod tests {
             let ver_str = version.unwrap();
             assert!(
                 ver_str.starts_with("10.0") || ver_str.starts_with("6."),
-                "Expected Windows version format, got: {}",
-                ver_str
+                "Expected Windows version format, got: {ver_str}"
             );
         }
     }

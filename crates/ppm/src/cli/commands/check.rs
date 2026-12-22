@@ -80,7 +80,7 @@ pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
                         Cell::new(&app_def.name),
                         Cell::new(target_arch.as_str()).fg(Color::Magenta),
                         Cell::new(local_display),
-                        Cell::new(format!("Error: {}", e)).fg(Color::Red),
+                        Cell::new(format!("Error: {e}")).fg(Color::Red),
                         Cell::new("CHECK FAILED").fg(Color::Red),
                     ]);
                 }
@@ -89,6 +89,6 @@ pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
     }
 
     // Why stdout: the table is the command's data output, meant to be piped or redirected.
-    println!("{}", table);
+    println!("{table}");
     Ok(())
 }

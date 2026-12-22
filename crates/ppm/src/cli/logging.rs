@@ -41,9 +41,9 @@ pub(crate) enum ConsoleVerbosity {
 impl ConsoleVerbosity {
     fn level(self) -> Level {
         match self {
-            ConsoleVerbosity::Quiet => Level::WARN,
-            ConsoleVerbosity::Normal => Level::INFO,
-            ConsoleVerbosity::Verbose => Level::DEBUG,
+            Self::Quiet => Level::WARN,
+            Self::Normal => Level::INFO,
+            Self::Verbose => Level::DEBUG,
         }
     }
 }

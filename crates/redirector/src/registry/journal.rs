@@ -98,7 +98,7 @@ impl Journal {
     /// all that exists.
     pub(crate) fn open(snapshot_path: &Path) -> Self {
         let path = journal_path_for(snapshot_path);
-        let mut journal = Journal { path, replayed_to: 0 };
+        let mut journal = Self { path, replayed_to: 0 };
         journal.migrate_legacy_snapshot(snapshot_path);
         journal
     }
@@ -389,15 +389,15 @@ mod tests {
         let ops = auditor.read_new_ops().ops;
         assert_eq!(ops.len(), 2, "both writers' ops must survive");
 
-        let keys: Vec<String> = ops
+        let keys: Vec<&str> = ops
             .iter()
             .filter_map(|op| match op {
-                RegistryOp::SetValue { key, .. } => Some(key.clone()),
+                RegistryOp::SetValue { key, .. } => Some(key.as_str()),
                 _ => None,
             })
             .collect();
-        assert!(keys.contains(&"HKCU\\FIRST".to_string()));
-        assert!(keys.contains(&"HKCU\\SECOND".to_string()));
+        assert!(keys.contains(&"HKCU\\FIRST"));
+        assert!(keys.contains(&"HKCU\\SECOND"));
     }
 
     #[test]

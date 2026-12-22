@@ -136,9 +136,8 @@ impl Drop for ReenterGuard {
 /// hook was re-entered (see [`ReenterGuard`]).
 macro_rules! guard_detour {
     ($key:expr, $fallback:expr, $body:expr) => {{
-        let _guard = match $crate::detour::ReenterGuard::enter($key) {
-            Some(guard) => guard,
-            None => return $fallback,
+        let Some(_guard) = $crate::detour::ReenterGuard::enter($key) else {
+            return $fallback;
         };
         $body
     }};

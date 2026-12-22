@@ -70,14 +70,14 @@ impl InjectError {
                 .map_or(ERROR_NOT_SUPPORTED, |code| code as u32)
         };
         match self {
-            InjectError::MachineQuery(cause)
-            | InjectError::Detours { cause, .. }
-            | InjectError::HelperHandshake(cause) => from_io(cause),
-            InjectError::EngineMissing { .. } => ERROR_FILE_NOT_FOUND,
-            InjectError::NotApplied { .. } => ERROR_MOD_NOT_FOUND,
-            InjectError::UnsupportedMachine(_)
-            | InjectError::UnsupportedRoute { .. }
-            | InjectError::PathNotAnsi(_) => ERROR_NOT_SUPPORTED,
+            Self::MachineQuery(cause) | Self::Detours { cause, .. } | Self::HelperHandshake(cause) => {
+                from_io(cause)
+            }
+            Self::EngineMissing { .. } => ERROR_FILE_NOT_FOUND,
+            Self::NotApplied { .. } => ERROR_MOD_NOT_FOUND,
+            Self::UnsupportedMachine(_) | Self::UnsupportedRoute { .. } | Self::PathNotAnsi(_) => {
+                ERROR_NOT_SUPPORTED
+            }
         }
     }
 }

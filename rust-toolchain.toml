@@ -1,5 +1,5 @@
 [toolchain]
-channel = "nightly-2026-08-26"
+channel = "nightly-2026-12-22"
 components = ["clippy", "rustfmt"]
 # Why i686: every build embeds the x86 engine that 32-bit processes are injected with.
 # Why x86_64: an ARM64 build also embeds the x64 engine, for x64 applications it runs emulated

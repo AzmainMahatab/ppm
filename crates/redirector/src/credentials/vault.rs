@@ -59,15 +59,15 @@ enum StoredCredentials {
 
 impl Default for StoredCredentials {
     fn default() -> Self {
-        StoredCredentials::ByTargetAndType(HashMap::new())
+        Self::ByTargetAndType(HashMap::new())
     }
 }
 
 impl StoredCredentials {
     fn into_current(self) -> CredentialsByTargetAndType {
         match self {
-            StoredCredentials::ByTargetAndType(current) => current,
-            StoredCredentials::ByTargetOnly(legacy) => {
+            Self::ByTargetAndType(current) => current,
+            Self::ByTargetOnly(legacy) => {
                 let migrated = legacy.len();
                 let mut current: CredentialsByTargetAndType = HashMap::new();
                 for (target, credential) in legacy {
@@ -99,7 +99,7 @@ struct VaultDataOnDisk {
 impl<'de> Deserialize<'de> for VaultData {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let on_disk = VaultDataOnDisk::deserialize(deserializer)?;
-        Ok(VaultData {
+        Ok(Self {
             credentials: on_disk.credentials.into_current(),
         })
     }
@@ -140,7 +140,7 @@ impl CredentialVault {
     pub fn new(path: PathBuf) -> Self {
         let data = crate::persist::load_state(&path, "credentials");
 
-        CredentialVault {
+        Self {
             path,
             data: RwLock::new(data),
         }
@@ -267,7 +267,7 @@ mod tests {
         }
         // `vault` is dropped: the on-disk vault is the only state left.
 
-        let reopened = CredentialVault::new(vault_file.clone());
+        let reopened = CredentialVault::new(vault_file);
 
         // Deleted credentials stay deleted across the reload.
         assert!(reopened.get("git:https://github.com", GENERIC).is_none());
@@ -294,7 +294,7 @@ mod tests {
 
         // The recovered empty state persists on the next write.
         vault.set("fresh".to_string(), GENERIC, "user".to_string(), b"blob", 1);
-        let reopened = CredentialVault::new(vault_file.clone());
+        let reopened = CredentialVault::new(vault_file);
         assert!(reopened.get("fresh", GENERIC).is_some());
     }
 

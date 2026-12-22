@@ -157,9 +157,8 @@ unsafe extern "system" fn hook_set_app_user_model_id(app_id: *const u16) -> HRES
 
     // SAFETY: forwarding to the original API is the documented fallback for re-entrant
     // calls; `load_trampoline` guarantees the trampoline is published and call-valid.
-    let _guard = match ReenterGuard::enter(&IN_APP_ID_HOOK) {
-        Some(guard) => guard,
-        None => unsafe { return real_fn(app_id) },
+    let Some(_guard) = ReenterGuard::enter(&IN_APP_ID_HOOK) else {
+        return unsafe { real_fn(app_id) };
     };
 
     // Keep app-initiated identity requests inside the same root-scoped namespace as the

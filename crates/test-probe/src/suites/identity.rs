@@ -19,14 +19,13 @@ pub(crate) fn run() -> Result<(), String> {
         let hr = GetCurrentProcessExplicitAppUserModelID(&mut aumid_ptr);
         if hr != S_OK || aumid_ptr.is_null() {
             return Err(format!(
-                "GetCurrentProcessExplicitAppUserModelID failed: HRESULT 0x{:08X}",
-                hr
+                "GetCurrentProcessExplicitAppUserModelID failed: HRESULT 0x{hr:08X}"
             ));
         }
 
         let aumid = from_wide_ptr(aumid_ptr);
         CoTaskMemFree(aumid_ptr as *mut c_void);
-        println!("  -> Process AppUserModelID: '{}'", aumid);
+        println!("  -> Process AppUserModelID: '{aumid}'");
 
         validate_portable_aumid(&aumid)?;
         verify_reparenting(&aumid)?;

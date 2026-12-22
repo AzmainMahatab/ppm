@@ -72,7 +72,7 @@ pub fn get_handle_table() -> &'static VirtualHandleTable {
 
 impl VirtualHandleTable {
     pub fn new() -> Self {
-        VirtualHandleTable {
+        Self {
             next_synthetic_id: AtomicUsize::new(0x70000000),
             entries: RwLock::new(HashMap::new()),
         }

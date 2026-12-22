@@ -65,8 +65,7 @@ pub(crate) fn run() -> Result<(), String> {
 
         if read_user != "PPMUser" || read_blob != secret_bytes {
             return Err(format!(
-                "CredReadW returned invalid data: user '{}', blob {:?}",
-                read_user, read_blob
+                "CredReadW returned invalid data: user '{read_user}', blob {read_blob:?}"
             ));
         }
 

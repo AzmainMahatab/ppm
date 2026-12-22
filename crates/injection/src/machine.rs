@@ -23,36 +23,36 @@ pub enum Machine {
 
 impl Machine {
     /// The machine this code was compiled for.
-    pub const fn current() -> Machine {
+    pub const fn current() -> Self {
         if cfg!(target_arch = "x86") {
-            Machine::X86
+            Self::X86
         } else if cfg!(target_arch = "aarch64") {
-            Machine::Arm64
+            Self::Arm64
         } else {
-            Machine::X64
+            Self::X64
         }
     }
 
     /// Maps a PE `IMAGE_FILE_MACHINE_*` value, or `None` for a machine ppm has no engine for.
-    pub fn from_image_machine(value: IMAGE_FILE_MACHINE) -> Option<Machine> {
+    pub const fn from_image_machine(value: IMAGE_FILE_MACHINE) -> Option<Self> {
         match value {
-            IMAGE_FILE_MACHINE_I386 => Some(Machine::X86),
-            IMAGE_FILE_MACHINE_AMD64 => Some(Machine::X64),
-            IMAGE_FILE_MACHINE_ARM64 => Some(Machine::Arm64),
+            IMAGE_FILE_MACHINE_I386 => Some(Self::X86),
+            IMAGE_FILE_MACHINE_AMD64 => Some(Self::X64),
+            IMAGE_FILE_MACHINE_ARM64 => Some(Self::Arm64),
             _ => None,
         }
     }
 
-    pub fn is_64_bit(self) -> bool {
-        !matches!(self, Machine::X86)
+    pub const fn is_64_bit(self) -> bool {
+        !matches!(self, Self::X86)
     }
 
     /// The name ppm uses for this machine in paths (`Apps/<arch>`, `.ppm/lib/<arch>`).
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
-            Machine::X86 => "x86",
-            Machine::X64 => "x64",
-            Machine::Arm64 => "arm64",
+            Self::X86 => "x86",
+            Self::X64 => "x64",
+            Self::Arm64 => "arm64",
         }
     }
 }

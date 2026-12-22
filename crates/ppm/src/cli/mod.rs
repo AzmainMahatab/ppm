@@ -5,6 +5,7 @@ pub(crate) mod pipeline;
 
 use clap::{Parser, Subcommand};
 use std::path::Path;
+use std::process::ExitCode;
 
 use ppm::core::arch::ArchTarget;
 
@@ -134,7 +135,7 @@ pub(crate) enum Commands {
 
 /// Executes the parsed command against the resolved portable root and returns the process exit
 /// code: the launched application's own code for `run`, zero for every other command.
-pub(crate) fn execute(command: &Commands, root: &Path) -> anyhow::Result<i32> {
+pub(crate) fn execute(command: &Commands, root: &Path) -> anyhow::Result<ExitCode> {
     match command {
         Commands::Run { app, args } => return commands::run::run(root, app, args),
         Commands::Init => commands::init::run(root),
@@ -148,5 +149,5 @@ pub(crate) fn execute(command: &Commands, root: &Path) -> anyhow::Result<i32> {
         Commands::Uninstall { app, arch } => commands::uninstall::run(root, app, *arch),
         Commands::Clean => commands::clean::run(root),
     }?;
-    Ok(0)
+    Ok(ExitCode::SUCCESS)
 }

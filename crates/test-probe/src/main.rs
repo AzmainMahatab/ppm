@@ -15,7 +15,7 @@ fn main() {
         println!("[CHILD] Running inside spawned child process!");
         // Verify child also has virtualized environment
         if let Err(e) = suites::shell::run() {
-            eprintln!("[CHILD ERROR] {}", e);
+            eprintln!("[CHILD ERROR] {e}");
             std::process::exit(1);
         }
         std::process::exit(0);
@@ -33,23 +33,23 @@ fn main() {
 
     println!("=== PPM Virtualization Test Probe ===");
     if let Err(e) = suites::registry::run() {
-        eprintln!("[FAIL] {}", e);
+        eprintln!("[FAIL] {e}");
         std::process::exit(1);
     }
     if let Err(e) = suites::shell::run() {
-        eprintln!("[FAIL] {}", e);
+        eprintln!("[FAIL] {e}");
         std::process::exit(2);
     }
     if let Err(e) = suites::credentials::run() {
-        eprintln!("[FAIL] {}", e);
+        eprintln!("[FAIL] {e}");
         std::process::exit(3);
     }
     if let Err(e) = suites::injection::run() {
-        eprintln!("[FAIL] {}", e);
+        eprintln!("[FAIL] {e}");
         std::process::exit(4);
     }
     if let Err(e) = suites::identity::run() {
-        eprintln!("[FAIL] {}", e);
+        eprintln!("[FAIL] {e}");
         std::process::exit(5);
     }
 

@@ -14,8 +14,8 @@ pub enum CpuArch {
 impl CpuArch {
     pub fn as_str(&self) -> &'static str {
         match self {
-            CpuArch::X64 => "x64",
-            CpuArch::Arm64 => "arm64",
+            Self::X64 => "x64",
+            Self::Arm64 => "arm64",
         }
     }
 
@@ -38,8 +38,8 @@ impl CpuArch {
         }
     }
 
-    pub fn all() -> &'static [CpuArch] {
-        &[CpuArch::X64, CpuArch::Arm64]
+    pub fn all() -> &'static [Self] {
+        &[Self::X64, Self::Arm64]
     }
 }
 
@@ -62,9 +62,9 @@ pub enum ArchTarget {
 impl ArchTarget {
     pub fn resolve(&self) -> Vec<CpuArch> {
         match self {
-            ArchTarget::X64 => vec![CpuArch::X64],
-            ArchTarget::Arm64 => vec![CpuArch::Arm64],
-            ArchTarget::All => vec![CpuArch::X64, CpuArch::Arm64],
+            Self::X64 => vec![CpuArch::X64],
+            Self::Arm64 => vec![CpuArch::Arm64],
+            Self::All => vec![CpuArch::X64, CpuArch::Arm64],
         }
     }
 }

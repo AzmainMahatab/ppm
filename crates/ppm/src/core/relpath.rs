@@ -59,12 +59,12 @@ impl TryFrom<String> for RelativePath {
 
     fn try_from(raw: String) -> Result<Self> {
         let path = confined(&raw)?;
-        Ok(RelativePath { raw, path })
+        Ok(Self { raw, path })
     }
 }
 
 impl From<RelativePath> for String {
-    fn from(path: RelativePath) -> String {
+    fn from(path: RelativePath) -> Self {
         path.raw
     }
 }

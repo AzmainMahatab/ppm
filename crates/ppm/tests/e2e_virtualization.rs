@@ -169,13 +169,12 @@ fn test_e2e_virtualization_with_probe() {
 
     let stdout_str = String::from_utf8_lossy(&output.stdout);
     let stderr_str = String::from_utf8_lossy(&output.stderr);
-    println!("=== STDOUT ===\n{}", stdout_str);
-    println!("=== STDERR ===\n{}", stderr_str);
+    println!("=== STDOUT ===\n{stdout_str}");
+    println!("=== STDERR ===\n{stderr_str}");
 
     assert!(
         output.status.success(),
-        "ppm run test-probe must succeed with exit code 0. Stderr: {}",
-        stderr_str
+        "ppm run test-probe must succeed with exit code 0. Stderr: {stderr_str}"
     );
 
     // The hive is an append-only journal: one record per intercepted mutation, so the probe's
@@ -206,8 +205,7 @@ fn test_e2e_virtualization_with_probe() {
     // identity boundary; a silent AUMID regression can no longer pass the suite.
     assert!(
         stdout_str.contains("Process Identity Boundary"),
-        "Probe must verify the process identity boundary contract. Stdout: {}",
-        stdout_str
+        "Probe must verify the process identity boundary contract. Stdout: {stdout_str}"
     );
 }
 
@@ -228,7 +226,7 @@ fn test_e2e_cli_argument_and_help_passthrough() {
         .expect("Failed to run ppm run test-probe --help");
 
     let help_stdout = String::from_utf8_lossy(&help_output.stdout);
-    println!("=== HELP STDOUT ===\n{}", help_stdout);
+    println!("=== HELP STDOUT ===\n{help_stdout}");
     assert!(
         help_output.status.success(),
         "ppm run test-probe --help must exit with code 0"
@@ -247,7 +245,7 @@ fn test_e2e_cli_argument_and_help_passthrough() {
         .expect("Failed to run ppm run with custom args");
 
     let args_stdout = String::from_utf8_lossy(&args_output.stdout);
-    println!("=== ARGS STDOUT ===\n{}", args_stdout);
+    println!("=== ARGS STDOUT ===\n{args_stdout}");
     assert!(
         args_output.status.success(),
         "ppm run test-probe with args must exit with code 0"
@@ -319,8 +317,8 @@ fn test_e2e_dependency_resolution_and_enforcement() {
     );
     let fail_stderr = String::from_utf8_lossy(&fail_output.stderr);
     let fail_stdout = String::from_utf8_lossy(&fail_output.stdout);
-    let combined_err = format!("{}\n{}", fail_stderr, fail_stdout);
-    println!("=== DEPENDENCY ERROR OUTPUT ===\n{}", combined_err);
+    let combined_err = format!("{fail_stderr}\n{fail_stdout}");
+    println!("=== DEPENDENCY ERROR OUTPUT ===\n{combined_err}");
     assert!(
         combined_err.contains("Required dependency 'Dependency Service' is not installed")
             || combined_err.contains("dep-service"),
@@ -340,11 +338,10 @@ fn test_e2e_dependency_resolution_and_enforcement() {
 
     let success_stdout = String::from_utf8_lossy(&success_output.stdout);
     let success_stderr = String::from_utf8_lossy(&success_output.stderr);
-    println!("=== SUCCESS STDOUT ===\n{}", success_stdout);
+    println!("=== SUCCESS STDOUT ===\n{success_stdout}");
     assert!(
         success_output.status.success(),
-        "ppm run main-app must succeed once dependency is present. Stderr: {}",
-        success_stderr
+        "ppm run main-app must succeed once dependency is present. Stderr: {success_stderr}"
     );
 }
 
@@ -367,13 +364,12 @@ fn test_e2e_cross_directory_invocation() {
 
     let stdout_str = String::from_utf8_lossy(&output.stdout);
     let stderr_str = String::from_utf8_lossy(&output.stderr);
-    println!("=== CROSS DIR STDOUT ===\n{}", stdout_str);
-    println!("=== CROSS DIR STDERR ===\n{}", stderr_str);
+    println!("=== CROSS DIR STDOUT ===\n{stdout_str}");
+    println!("=== CROSS DIR STDERR ===\n{stderr_str}");
 
     assert!(
         output.status.success(),
-        "Cross-directory ppm invocation must succeed. Stderr: {}",
-        stderr_str
+        "Cross-directory ppm invocation must succeed. Stderr: {stderr_str}"
     );
     assert!(
         stdout_str.contains("[ARGS_ECHO]"),

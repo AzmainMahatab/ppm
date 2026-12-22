@@ -38,7 +38,7 @@ pub fn download_file(clients: &HttpClients, url: &str, dest_path: &Path, display
     let progress = progress_bar(expected_len, display_name);
     write_verified(response, expected_len, dest_path, &progress)
         .with_context(|| format!("Failed to download '{url}'"))?;
-    progress.finish_with_message(format!("  ✓ Downloaded {}", display_name));
+    progress.finish_with_message(format!("  ✓ Downloaded {display_name}"));
     Ok(())
 }
 
@@ -50,7 +50,7 @@ fn progress_bar(expected_len: Option<u64>, display_name: &str) -> ProgressBar {
             .expect("invariant: hard-coded progress template is valid")
             .progress_chars("#>-"),
     );
-    progress.set_message(format!("  • Downloading {}", display_name));
+    progress.set_message(format!("  • Downloading {display_name}"));
     progress
 }
 

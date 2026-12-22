@@ -6,32 +6,27 @@
 
 mod cli;
 
+use std::process::ExitCode;
+
 use clap::Parser;
 
-fn main() {
+fn main() -> ExitCode {
     let cli = cli::Cli::parse();
     let root = cli::context::resolve_root();
 
-    let log_guard = match cli::logging::init(&root, cli.verbosity()) {
+    // Held until `main` returns: dropping it flushes the file sink's buffered lines.
+    let _log_guard = match cli::logging::init(&root, cli.verbosity()) {
         Ok(guard) => guard,
         Err(error) => {
             // Why a direct write: the logger itself failed to start, so there is no sink to
             // route this through.
             eprintln!("error: {error:#}");
-            std::process::exit(1);
+            return ExitCode::FAILURE;
         }
     };
 
-    let exit_code = match cli::execute(&cli.command, &root) {
-        Ok(code) => code,
-        Err(error) => {
-            tracing::error!("{error:#}");
-            1
-        }
-    };
-
-    // Why an explicit drop: `process::exit` runs no destructors, and the guard is what flushes
-    // the file sink's buffered lines.
-    drop(log_guard);
-    std::process::exit(exit_code);
+    cli::execute(&cli.command, &root).unwrap_or_else(|error| {
+        tracing::error!("{error:#}");
+        ExitCode::FAILURE
+    })
 }

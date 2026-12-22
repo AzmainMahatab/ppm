@@ -4,6 +4,7 @@ use crate::package::msi_layout;
 use anyhow::{Context, Result, bail};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
+use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -44,19 +45,6 @@ pub fn remove_tree_if_present(path: &Path) -> Result<()> {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error).with_context(|| format!("Failed to remove directory '{}'", path.display())),
-    }
-}
-
-struct StagingGuard(PathBuf);
-
-impl Drop for StagingGuard {
-    fn drop(&mut self) {
-        // The staging directory is often already gone by now - it becomes the installation
-        // itself when the payload sits at the archive root - so only a real failure is worth
-        // reporting.
-        if let Err(error) = remove_tree_if_present(&self.0) {
-            tracing::warn!("{error:#}");
-        }
     }
 }
 
@@ -511,7 +499,7 @@ fn extract_msi_with_msiexec(msi_path: &Path, dest_dir: &Path) -> Result<()> {
         .arg("/a")
         .arg(&abs_msi)
         .arg("/qn")
-        .arg(format!("TARGETDIR={}", abs_dest))
+        .arg(format!("TARGETDIR={abs_dest}"))
         .status()?;
 
     if !status.success() {
@@ -548,22 +536,28 @@ pub fn extract_package(archive_path: &Path, package_config: &PackageConfig, dest
         )
     })?;
 
-    let stage_dir = swap.staging.clone();
-    let _guard = StagingGuard(swap.staging);
+    // The staging directory is often already gone by the end - it becomes the installation itself
+    // when the payload sits at the archive root - so only a real failure is worth reporting.
+    let staging = DropGuard::new(swap.staging, |staging| {
+        if let Err(error) = remove_tree_if_present(&staging) {
+            tracing::warn!("{error:#}");
+        }
+    });
+    let stage_dir = staging.as_path();
 
     match package_config.kind {
         PackageKind::Nsis7z => {
             let offset = find_7z_offset(archive_path)?;
-            extract_7z_stream(archive_path, offset, &stage_dir)?;
+            extract_7z_stream(archive_path, offset, stage_dir)?;
         }
         PackageKind::SevenZ => {
-            sevenz_rust2::decompress_file(archive_path, &stage_dir)
+            sevenz_rust2::decompress_file(archive_path, stage_dir)
                 .with_context(|| format!("7-Zip decompression failed for '{}'", archive_path.display()))?;
         }
-        PackageKind::Zip => extract_zip(archive_path, &stage_dir)?,
-        PackageKind::Cab => extract_cab(archive_path, &stage_dir)?,
-        PackageKind::Msi => extract_msi(archive_path, &stage_dir)?,
-        PackageKind::Tar => extract_tar(archive_path, &stage_dir)?,
+        PackageKind::Zip => extract_zip(archive_path, stage_dir)?,
+        PackageKind::Cab => extract_cab(archive_path, stage_dir)?,
+        PackageKind::Msi => extract_msi(archive_path, stage_dir)?,
+        PackageKind::Tar => extract_tar(archive_path, stage_dir)?,
         PackageKind::Binary => {
             let file_name = archive_path.file_name().unwrap_or_default();
             let dest_file = stage_dir.join(file_name);
@@ -588,7 +582,7 @@ pub fn extract_package(archive_path: &Path, package_config: &PackageConfig, dest
             }
             declared
         }
-        None => find_payload_root(&stage_dir),
+        None => find_payload_root(stage_dir),
     };
 
     install_payload(&source_root, dest_dir, &swap.retired)

@@ -132,7 +132,7 @@ fn fetch_release(clients: &HttpClients, config: &VersionCheckConfig, arch: CpuAr
             let version_val = yaml
                 .get(key_name)
                 .and_then(|v| v.as_str())
-                .ok_or_else(|| anyhow!("Key '{}' not found in YAML manifest", key_name))?
+                .ok_or_else(|| anyhow!("Key '{key_name}' not found in YAML manifest"))?
                 .to_string();
 
             let download_url = if let Some(tpl) = url_template {
@@ -160,7 +160,7 @@ fn fetch_release(clients: &HttpClients, config: &VersionCheckConfig, arch: CpuAr
         }
 
         VersionCheckConfig::GitHubRelease(GitHubReleaseCheck { repo, asset_pattern }) => {
-            let api_url = format!("https://api.github.com/repos/{}/releases/latest", repo);
+            let api_url = format!("https://api.github.com/repos/{repo}/releases/latest");
             let resp = fetch_metadata(clients, &api_url)?;
             let json: Value = resp.json()?;
 
@@ -230,7 +230,7 @@ fn fetch_release(clients: &HttpClients, config: &VersionCheckConfig, arch: CpuAr
 
             let version = resolve_json_query(&json, &v_key)?
                 .as_str()
-                .ok_or_else(|| anyhow!("Value at '{}' is not a string in JSON", v_key))?
+                .ok_or_else(|| anyhow!("Value at '{v_key}' is not a string in JSON"))?
                 .to_string();
 
             let download_url = if let Some(tpl) = url_template {
@@ -244,7 +244,7 @@ fn fetch_release(clients: &HttpClients, config: &VersionCheckConfig, arch: CpuAr
                     .ok_or_else(|| anyhow!("No url_key configured for arch '{}'", arch.as_str()))?;
                 resolve_json_query(&json, &resolved_uk)?
                     .as_str()
-                    .ok_or_else(|| anyhow!("Value at '{}' is not a string in JSON", resolved_uk))?
+                    .ok_or_else(|| anyhow!("Value at '{resolved_uk}' is not a string in JSON"))?
                     .to_string()
             } else {
                 bail!("Either url_key or url_template must be provided for json_api");
@@ -280,7 +280,7 @@ fn fetch_release(clients: &HttpClients, config: &VersionCheckConfig, arch: CpuAr
 
             let caps = re
                 .captures(&body)
-                .ok_or_else(|| anyhow!("Regex '{}' did not match body of '{}'", regex_str, scrape_url))?;
+                .ok_or_else(|| anyhow!("Regex '{regex_str}' did not match body of '{scrape_url}'"))?;
 
             let matched_url = caps
                 .get(0)
@@ -323,12 +323,12 @@ fn resolve_json_query<'a>(mut current: &'a Value, query: &str) -> Result<&'a Val
             if !array_name.is_empty() {
                 current = current
                     .get(array_name)
-                    .ok_or_else(|| anyhow!("Key '{}' not found in JSON object", array_name))?;
+                    .ok_or_else(|| anyhow!("Key '{array_name}' not found in JSON object"))?;
             }
 
             let array = current
                 .as_array()
-                .ok_or_else(|| anyhow!("Expected array at '{}' but found other JSON type", part))?;
+                .ok_or_else(|| anyhow!("Expected array at '{part}' but found other JSON type"))?;
 
             let mut matched = None;
             let conditions: Vec<(&str, &str)> = predicate
@@ -352,15 +352,15 @@ fn resolve_json_query<'a>(mut current: &'a Value, query: &str) -> Result<&'a Val
             }
 
             current = matched
-                .ok_or_else(|| anyhow!("No element matching predicate '[{}]' found in array", predicate))?;
+                .ok_or_else(|| anyhow!("No element matching predicate '[{predicate}]' found in array"))?;
         } else if let Ok(idx) = part.parse::<usize>() {
             current = current
                 .get(idx)
-                .ok_or_else(|| anyhow!("Index {} out of bounds in JSON array", idx))?;
+                .ok_or_else(|| anyhow!("Index {idx} out of bounds in JSON array"))?;
         } else {
             current = current
                 .get(part)
-                .ok_or_else(|| anyhow!("Key '{}' not found in JSON object", part))?;
+                .ok_or_else(|| anyhow!("Key '{part}' not found in JSON object"))?;
         }
     }
 

@@ -20,21 +20,21 @@ impl ArchString {
     /// Resolves the string value for a specific CPU architecture.
     pub fn resolve(&self, arch: CpuArch) -> Option<String> {
         match self {
-            ArchString::Single(s) => Some(s.replace("{arch}", arch.as_str())),
-            ArchString::PerArch(map) => map.get(arch.as_str()).map(|s| s.replace("{arch}", arch.as_str())),
+            Self::Single(s) => Some(s.replace("{arch}", arch.as_str())),
+            Self::PerArch(map) => map.get(arch.as_str()).map(|s| s.replace("{arch}", arch.as_str())),
         }
     }
 }
 
 impl From<String> for ArchString {
     fn from(s: String) -> Self {
-        ArchString::Single(s)
+        Self::Single(s)
     }
 }
 
 impl From<&str> for ArchString {
     fn from(s: &str) -> Self {
-        ArchString::Single(s.to_string())
+        Self::Single(s.to_string())
     }
 }
 

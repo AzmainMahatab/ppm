@@ -29,7 +29,7 @@ fn test_zip_extraction_with_real_fixture() {
         extract_subpath: None,
     };
     let res = extract_package(&fixture_path, &config, &dest_dir);
-    assert!(res.is_ok(), "Zip extraction must succeed: {:?}", res);
+    assert!(res.is_ok(), "Zip extraction must succeed: {res:?}");
 
     assert!(dest_dir.is_dir());
     let mut entries = fs::read_dir(&dest_dir).unwrap();
@@ -47,7 +47,7 @@ fn test_sevenz_extraction_with_real_fixture() {
         extract_subpath: None,
     };
     let res = extract_package(&fixture_path, &config, &dest_dir);
-    assert!(res.is_ok(), "7-Zip extraction must succeed: {:?}", res);
+    assert!(res.is_ok(), "7-Zip extraction must succeed: {res:?}");
 
     assert!(dest_dir.is_dir());
     let mut entries = fs::read_dir(&dest_dir).unwrap();
@@ -65,7 +65,7 @@ fn test_cab_pure_rust_extraction_with_real_fixture() {
         extract_subpath: None,
     };
     let res = extract_package(&fixture_path, &config, &dest_dir);
-    assert!(res.is_ok(), "CAB pure Rust extraction must succeed: {:?}", res);
+    assert!(res.is_ok(), "CAB pure Rust extraction must succeed: {res:?}");
 
     assert!(dest_dir.is_dir());
     let mut entries = fs::read_dir(&dest_dir).unwrap();
@@ -85,8 +85,7 @@ fn test_msi_embedded_pure_rust_extraction_with_real_fixture() {
     let res = extract_package(&fixture_path, &config, &dest_dir);
     assert!(
         res.is_ok(),
-        "MSI embedded pure Rust extraction must succeed: {:?}",
-        res
+        "MSI embedded pure Rust extraction must succeed: {res:?}"
     );
 
     // The payload root is INSTALLDIR (`PFiles\NUnit 2.5.2` in the administrative image), and the
@@ -145,8 +144,7 @@ fn test_msi_external_cab_pure_rust_extraction_with_real_fixture() {
     let res = extract_package(&fixture_path, &config, &dest_dir);
     assert!(
         res.is_ok(),
-        "MSI external cab pure Rust extraction must succeed: {:?}",
-        res
+        "MSI external cab pure Rust extraction must succeed: {res:?}"
     );
 
     assert!(dest_dir.is_dir());
@@ -168,7 +166,7 @@ fn test_binary_package_deployment() {
         extract_subpath: None,
     };
     let res = extract_package(&bin_path, &config, &dest_dir);
-    assert!(res.is_ok(), "Binary package deployment must succeed: {:?}", res);
+    assert!(res.is_ok(), "Binary package deployment must succeed: {res:?}");
 
     let installed_file = dest_dir.join("standalone_utility.exe");
     assert!(installed_file.is_file());

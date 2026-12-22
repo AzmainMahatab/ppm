@@ -294,7 +294,7 @@ impl VirtualRegistry {
         // where accumulated history is collapsed.
         journal.compact_if_worthwhile(&data.keys);
 
-        VirtualRegistry {
+        Self {
             data: RwLock::new(data),
             journal: Mutex::new(journal),
             generation: AtomicU64::new(0),
@@ -495,14 +495,14 @@ impl RegistryOp {
     /// replay to exactly the same hive.
     pub(crate) fn apply(&self, data: &mut VirtualRegistryData) {
         match self {
-            RegistryOp::Snapshot { keys } => {
+            Self::Snapshot { keys } => {
                 data.keys = keys.clone();
             }
-            RegistryOp::CreateKey { key } => {
+            Self::CreateKey { key } => {
                 materialize_chain(data, key);
             }
 
-            RegistryOp::SetValue {
+            Self::SetValue {
                 key,
                 name,
                 val_type,
@@ -524,7 +524,7 @@ impl RegistryOp {
                     },
                 );
             }
-            RegistryOp::DeleteValue { key, name } => {
+            Self::DeleteValue { key, name } => {
                 let norm_key = materialize_chain(data, key);
                 let norm_val = normalize_val_name(name);
                 let node = data
@@ -534,7 +534,7 @@ impl RegistryOp {
                 node.values.remove(&norm_val);
                 node.deleted_values.insert(norm_val);
             }
-            RegistryOp::DeleteKey { key } => {
+            Self::DeleteKey { key } => {
                 let norm_key = normalize_key(key);
                 tombstone_descendants(data, &norm_key);
                 let node = data.keys.entry(norm_key).or_default();
@@ -542,7 +542,7 @@ impl RegistryOp {
                 node.values.clear();
                 node.deleted_values.clear();
             }
-            RegistryOp::DeleteTree { key } => {
+            Self::DeleteTree { key } => {
                 tombstone_descendants(data, &normalize_key(key));
                 let norm_key = materialize_chain(data, key);
                 let node = data

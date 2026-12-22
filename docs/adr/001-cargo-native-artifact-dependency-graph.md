@@ -11,7 +11,7 @@ heuristics and hand-rolled env-var exports.
 
 ## Decision
 
-Adopt Cargo's unstable `bindeps` feature (nightly `nightly-2026-08-26`, pinned in
+Adopt Cargo's unstable `bindeps` feature (nightly `nightly-2026-12-22`, pinned in
 `rust-toolchain.toml`):
 
 * `test-probe` is declared as a bin-artifact dev-dependency; tests consume it via

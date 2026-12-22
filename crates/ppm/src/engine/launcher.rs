@@ -18,7 +18,7 @@ pub enum LaunchStyle {
 }
 
 impl LaunchStyle {
-    const ALL: [LaunchStyle; 2] = [LaunchStyle::Detached, LaunchStyle::Attached];
+    const ALL: [Self; 2] = [Self::Detached, Self::Attached];
 }
 
 /// The launcher script for one application id.

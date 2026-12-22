@@ -26,7 +26,7 @@ pub(crate) fn resolve_install_order(
         visiting: &mut HashSet<String>,
     ) -> anyhow::Result<()> {
         if visiting.contains(app_id) {
-            anyhow::bail!("Circular dependency detected involving '{}'", app_id);
+            anyhow::bail!("Circular dependency detected involving '{app_id}'");
         }
         if visited.contains(app_id) {
             return Ok(());
@@ -37,7 +37,7 @@ pub(crate) fn resolve_install_order(
         let app_def = manifests
             .apps
             .get(app_id)
-            .ok_or_else(|| anyhow::anyhow!("Dependency '{}' not defined in apps.json", app_id))?;
+            .ok_or_else(|| anyhow::anyhow!("Dependency '{app_id}' not defined in apps.json"))?;
 
         if let Some(deps) = &app_def.dependencies {
             for dep in deps {

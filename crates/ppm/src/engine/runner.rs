@@ -7,6 +7,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
+use std::process::ExitCode;
 
 type EnvironmentOverrides = [(String, String)];
 
@@ -64,7 +65,7 @@ fn to_utf16_environment_block(entries: &[(String, String)]) -> Vec<u16> {
     block
 }
 
-pub fn run_app(root: &Path, app_name_or_path: &str, user_args: &[String]) -> Result<i32> {
+pub fn run_app(root: &Path, app_name_or_path: &str, user_args: &[String]) -> Result<ExitCode> {
     let host_arch = CpuArch::current();
 
     // 1. Resolve executable and target directory
@@ -318,8 +319,9 @@ fn launch_injected(
     args: &[String],
     engine_lib_dir: &Path,
     environment: &[(String, String)],
-) -> Result<i32> {
+) -> Result<ExitCode> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::os::windows::process::ExitCodeExt;
     use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
     use windows_sys::Win32::System::Threading::{
         CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess, GetStartupInfoW,
@@ -416,9 +418,7 @@ fn launch_injected(
         return Err(std::io::Error::last_os_error())
             .with_context(|| format!("Failed to read the exit code of '{}'", exe_path.display()));
     }
-    // Why the reinterpreting cast: Windows exit codes are 32-bit values that `std::process::exit`
-    // takes as i32; NTSTATUS-style codes keep their bit pattern.
-    Ok(exit_code as i32)
+    Ok(ExitCode::from_raw(exit_code))
 }
 
 fn quote_win32_arg(arg: &str) -> String {

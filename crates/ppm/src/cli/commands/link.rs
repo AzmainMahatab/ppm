@@ -17,7 +17,7 @@ pub(crate) fn run(root: &Path, app: &str) -> anyhow::Result<()> {
     }
 
     let Some(app_def) = manifests.apps.get(app) else {
-        anyhow::bail!("App '{}' not found in apps.json", app);
+        anyhow::bail!("App '{app}' not found in apps.json");
     };
     let file_name = engine::launcher::write_launcher(root, app, app_def)?;
     tracing::info!("✓ Generated root launcher: {file_name}");

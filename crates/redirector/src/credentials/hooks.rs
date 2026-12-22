@@ -59,7 +59,7 @@ impl Fabricated {
     /// Decodes a stored credential, or `None` when its stored bytes are unreadable.
     fn from_vault(credential: VaultCredential) -> Option<Self> {
         match hex::decode(&credential.credential_blob_hex) {
-            Ok(blob) => Some(Fabricated {
+            Ok(blob) => Some(Self {
                 target_name: credential.target_name,
                 user_name: credential.user_name,
                 cred_type: credential.cred_type,
@@ -113,7 +113,7 @@ impl CredentialRecord for CREDENTIALW {
     }
 
     fn record(credential: &Fabricated, target_name: *mut u16, user_name: *mut u16, blob: *mut u8) -> Self {
-        CREDENTIALW {
+        Self {
             Flags: 0,
             Type: credential.cred_type,
             TargetName: target_name,
@@ -141,7 +141,7 @@ impl CredentialRecord for CREDENTIALA {
     }
 
     fn record(credential: &Fabricated, target_name: *mut u8, user_name: *mut u8, blob: *mut u8) -> Self {
-        CREDENTIALA {
+        Self {
             Flags: 0,
             Type: credential.cred_type,
             TargetName: target_name,
