@@ -110,7 +110,7 @@ graph TD
 | **`RegOpenCurrentUser`** | `kernelbase.dll` / `advapi32.dll` | Registers the returned handle as the `HKCU` hive so operations on it stay tracked. |
 | **`RegCloseKey`** | `kernelbase.dll` / `advapi32.dll` | Cleans up handles in `VirtualHandleTable`. |
 | **`CredReadW`/`A`, `CredWriteW`/`A`, `CredDeleteW`/`A`, `CredEnumerateW`/`A`** | `advapi32.dll` | Intercepts credentials and persists to `.ppm/system/credentials.json` (plaintext at rest - see SPEC §3). Reads, deletes and enumerations are clean-roomed: the host credential store is never modified and never leaks into the application. |
-| **`SHGetKnownFolderPath`** | `shell32.dll` | Redirects `FOLDERID_Profile`, `FOLDERID_LocalAppData`, `FOLDERID_RoamingAppData`, `FOLDERID_Documents` to `<root>\Home\...`. |
+| **`SHGetKnownFolderPath`, `SHGetKnownFolderIDList`, `SHGetFolderPathW`/`A`, `SHGetFolderLocation`, `SHGetSpecialFolderPathW`/`A`, `SHGetSpecialFolderLocation`** | `shell32.dll` | Asks Windows for the folder's default path; a default inside the host user's profile is moved to the same place under `<root>\Home`. One rule covers every per-user folder, where a list of folder ids missed `Downloads`, `LocalLow` and `Saved Games`. |
 | **`GetUserProfileDirectoryW`** | `userenv.dll` | Returns `<root>\Home` as user profile directory. |
 | **`SetCurrentProcessExplicitAppUserModelID`** | `shell32.dll` | Proactively sets a root-scoped identity (`PPM.Portable.<root-hash>.<App>`) during DLL attach, and maps app-initiated calls into the same isolated domain. |
 A registry handle the engine never watched being opened has no knowable key path. Reads on such

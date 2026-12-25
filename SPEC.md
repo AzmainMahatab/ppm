@@ -42,7 +42,7 @@ defines applications:
 | 1 | Registry (CoW) | Host reads fall through unchanged; writes and deletes are virtualized with tombstones into `.ppm/system/registry.jsonl`. A deleted key masks host-only children through ancestor resolution. Enumeration presents one merged listing - host entries minus overlay masks plus overlay additions - and `RegQueryInfoKeyW` reports counts drawn from that same listing. A mutation on a key handle the engine cannot name is refused with `ERROR_INVALID_HANDLE` rather than written through to the host. See 3.3 for durability. |
 | 2 | Process Spawning | Every spawned child is re-injected with the engine and inherits all boundaries, through `CreateProcessW`, `CreateProcessA` **and** `CreateProcessAsUserW` - each reaches `CreateProcessInternal*` independently, so all three are intercepted. Injection is fail-fast: if the engine cannot verify a child as injectable (mitigation-policy query failure), cannot inject it, cannot start it, or the engine itself is missing, the spawn fails with the real OS error - a child never runs unvirtualized except when its own mitigation policy (CIG/ACG) forbids injection, in which case it runs in its own sandbox by documented design. `ppm run` applies the same rule to the root launch: a missing engine is an error, never a silent unvirtualized launch. Every process - root or child - is injected with the engine build for the machine it runs as (x86, x64, ARM64), across bitness through a Detours helper; the one combination with no route, an x64 child of an x86 process on an ARM64 host, is refused with `ERROR_NOT_SUPPORTED`. The engine path reaches the loader in the system ANSI code page (or as its 8.3 short name); a root path with neither form is refused with that cause (ADR-007). |
 | 3 | Credentials | Credentials are stored in `.ppm/system/credentials.json`, indexed by target name *and* credential type. The host credential store is never written, never deleted from, and never enumerated into the application. See 3.2 for the at-rest representation. |
-| 4 | Shell Paths | `FOLDERID_Profile`, `FOLDERID_LocalAppData`, `FOLDERID_RoamingAppData`, `FOLDERID_Documents` resolve under `Home/`. |
+| 4 | Shell Paths | Every folder whose Windows default lies in the user profile resolves to the same place under `Home/`, through the known-folder, CSIDL and item-list APIs, and is created when missing. Where the host user moved a folder to (Ex: `Downloads` on another drive) is ignored. Machine-wide folders such as `ProgramData` keep their host path. |
 | 5 | Process Identity | A root-scoped identity exists from the first instant of process execution; app-initiated identity calls are re-parented into the same namespace. |
 
 ### 3.1 Identity Format
@@ -88,7 +88,9 @@ Two properties follow, neither of which the previous whole-hive snapshot file co
   running a dozen injected processes previously lost whichever keys the last snapshot did not
   happen to contain.
 
-A process adopts other processes' records whenever it writes one of its own, so writers converge.
+A process adopts other processes' records whenever it writes one of its own, and reads its own
+records back in file order, so writers converge. A record without its line end is still being
+written and is left for the next read.
 Reads are served from the in-process hive - a snapshot as of that process's most recent write.
 
 The journal is collapsed to a single `snapshot` record at attach, when it has grown to several
@@ -100,9 +102,11 @@ is migrated into the journal's first snapshot record rather than discarded.
 ### 3.4 Launch Environment Precedence
 
 Highest wins; conflicts resolve case-insensitively, and duplicate keys never reach the child block:
-1. Portable core vars - `USERPROFILE`, `HOME`, `LOCALAPPDATA`, `APPDATA`, `PPM_ROOT`, `PPM_APP_NAME`. These are the isolation boundary itself and cannot be redefined by any manifest block.
+1. Portable core vars - `USERPROFILE`, `HOME`, `HOMEDRIVE`, `HOMEPATH`, `LOCALAPPDATA`, `APPDATA`, `TEMP`, `TMP`, `PPM_ROOT`, `PPM_APP_NAME`. These are the isolation boundary itself and cannot be redefined by any manifest block.
 2. The launching app's `env` block - app-specific values beat global ones.
 3. `global_env` blocks from every manifest entry - injected when *any* app launches, so an engine entry (e.g. `webview2`) provisions its SDK variables for all apps from its own block. Values expand the `{root}`, `{home}`, `{arch}` templates. No presence gating: the vars inject as declared; delete the block (or entry) to disable.
+
+The host's `OneDrive*` variables are dropped: they name the host user's cloud folder. The templates also expand in an application's `default_args`.
 
 ## 4. On-Disk Layout Invariants
 
@@ -132,8 +136,8 @@ Home/                    virtualized user profile
 
 Arbitration depth: the process-identity suite additionally sets an app-requested identity
 through the real shell32 export and asserts it is re-parented into the same root-scoped
-namespace; the shell-paths suite verifies all four redirected folders and the legacy
-`SHGetFolderPathW` CSIDL selector.
+namespace; the shell-paths suite asks every folder API family for profile folders, the
+temporary folder and a machine-wide folder that must stay on the host.
 
 Auxiliary modes: `--child` (verify virtualized environment in a spawned child),
 `--echo-args` (argument passthrough echo), `--help` (passthrough help).

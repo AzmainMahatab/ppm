@@ -78,20 +78,43 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
    ```bash
    ppm.exe init
    ```
-3. Check and install applications for your current machine:
+3. Pick applications and install them:
    ```bash
-   # Check available online versions
-   ppm.exe check
+   # List the catalog
+   ppm.exe list
 
-   # Install all applications for the current host CPU
-   ppm.exe install all
+   # Install one for the current host CPU
+   ppm.exe install notepad-plus-plus
 
-   # (Optional) Pre-download both x64 and arm64 binaries for multi-machine portability:
-   ppm.exe install all --arch all
+   # (Optional) Install the x64 and arm64 builds, to carry the drive between machines
+   ppm.exe install vscode --arch all
    ```
-4. Run your applications:
-   * Double-click `antigravity.bat` (or run `ppm.exe run antigravity`)
-   * Double-click `antigravity-manager.bat` (or run `ppm.exe run antigravity-manager`)
+   `ppm.exe install all` installs the whole catalog, which is a large download.
+4. Run your applications: double-click `notepad-plus-plus.bat`, or run
+   `ppm.exe run notepad-plus-plus`.
+
+### Shipped Catalog
+
+| Application | Id |
+| :--- | :--- |
+| 7-Zip | `7zip` |
+| Antigravity IDE, Antigravity Manager | `antigravity`, `antigravity-manager` |
+| GitHub CLI | `gh` |
+| KeePassXC | `keepassxc` |
+| Notepad++ | `notepad-plus-plus` |
+| Obsidian | `obsidian` |
+| Paint.NET | `paint-net` |
+| PowerShell 7 | `powershell` |
+| PuTTY | `putty` |
+| ShareX | `sharex` |
+| SumatraPDF | `sumatrapdf` |
+| Visual Studio Code | `vscode` |
+| VLC | `vlc` |
+
+An update replaces an application's folder, so an application must keep its settings in the user
+profile, which ppm keeps in `Home/`. Portable editions often save beside the executable instead;
+a manifest entry turns that off, usually by listing the edition's marker file under
+`post_install.remove_files`.
 
 ### Verifying a Download
 

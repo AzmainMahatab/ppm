@@ -1,6 +1,25 @@
 {
   "$schema": "./apps.schema.json",
   "apps": {
+    "7zip": {
+      "name": "7-Zip",
+      "description": "File archiver with a high compression ratio",
+      "homepage": "https://www.7-zip.org",
+      "target_dir": "7-Zip",
+      "executable": "7zFM.exe",
+      "supported_arch": [
+        "x64"
+      ],
+      "version_check": {
+        "type": "github_release",
+        "repo": "ip7z/7zip",
+        "asset_pattern": "^7z[0-9]+-{arch}\\.msi$"
+      },
+      "package": {
+        "type": "msi",
+        "extract_subpath": "Files/7-Zip"
+      }
+    },
     "antigravity": {
       "name": "Google Antigravity IDE",
       "description": "Next-generation agentic AI development environment",
@@ -39,6 +58,214 @@
       },
       "package": {
         "type": "msi"
+      }
+    },
+    "gh": {
+      "name": "GitHub CLI",
+      "description": "GitHub from the command line",
+      "homepage": "https://cli.github.com",
+      "target_dir": "GitHubCLI",
+      "executable": "bin/gh.exe",
+      "version_check": {
+        "type": "github_release",
+        "repo": "cli/cli",
+        "asset_pattern": {
+          "x64": "_windows_amd64\\.zip$",
+          "arm64": "_windows_arm64\\.zip$"
+        }
+      },
+      "package": {
+        "type": "zip"
+      }
+    },
+    "keepassxc": {
+      "name": "KeePassXC",
+      "description": "Offline password manager",
+      "homepage": "https://keepassxc.org",
+      "target_dir": "KeePassXC",
+      "executable": "KeePassXC.exe",
+      "version_check": {
+        "type": "github_release",
+        "repo": "keepassxreboot/keepassxc",
+        "asset_pattern": "(?i)^KeePassXC-[0-9.]+-{arch}\\.zip$"
+      },
+      "package": {
+        "type": "zip"
+      },
+      "post_install": {
+        "remove_files": [
+          ".portable"
+        ]
+      }
+    },
+    "notepad-plus-plus": {
+      "name": "Notepad++",
+      "description": "Source code and text editor",
+      "homepage": "https://notepad-plus-plus.org",
+      "target_dir": "Notepad++",
+      "executable": "notepad++.exe",
+      "version_check": {
+        "type": "github_release",
+        "repo": "notepad-plus-plus/notepad-plus-plus",
+        "asset_pattern": "^npp\\.[0-9.]+\\.portable\\.{arch}\\.zip$"
+      },
+      "package": {
+        "type": "zip"
+      },
+      "post_install": {
+        "remove_files": [
+          "doLocalConf.xml"
+        ]
+      }
+    },
+    "obsidian": {
+      "name": "Obsidian",
+      "description": "Markdown note-taking and knowledge base",
+      "homepage": "https://obsidian.md",
+      "target_dir": "Obsidian",
+      "executable": "Obsidian.exe",
+      "version_check": {
+        "type": "github_release",
+        "repo": "obsidianmd/obsidian-releases",
+        "asset_pattern": "^Obsidian-[0-9.]+\\.exe$"
+      },
+      "package": {
+        "type": "nsis_7z"
+      }
+    },
+    "paint-net": {
+      "name": "Paint.NET",
+      "description": "Image and photo editor",
+      "homepage": "https://www.getpaint.net",
+      "target_dir": "Paint.NET",
+      "executable": "paintdotnet.exe",
+      "version_check": {
+        "type": "github_release",
+        "repo": "paintdotnet/release",
+        "asset_pattern": "\\.portable\\.{arch}\\.zip$"
+      },
+      "package": {
+        "type": "zip"
+      },
+      "post_install": {
+        "remove_files": [
+          "PaintDotNet.Configuration.json"
+        ]
+      }
+    },
+    "powershell": {
+      "name": "PowerShell 7",
+      "description": "Cross-platform shell and scripting language",
+      "homepage": "https://github.com/PowerShell/PowerShell",
+      "target_dir": "PowerShell",
+      "executable": "pwsh.exe",
+      "version_check": {
+        "type": "github_release",
+        "repo": "PowerShell/PowerShell",
+        "asset_pattern": "-win-{arch}\\.zip$"
+      },
+      "package": {
+        "type": "zip"
+      }
+    },
+    "putty": {
+      "name": "PuTTY",
+      "description": "SSH and Telnet client",
+      "homepage": "https://www.chiark.greenend.org.uk/~sgtatham/putty/",
+      "target_dir": "PuTTY",
+      "executable": "PUTTY.EXE",
+      "version_check": {
+        "type": "regex_url",
+        "url": "https://the.earth.li/~sgtatham/putty/latest/w64/",
+        "regex": "putty-64bit-([0-9.]+)-installer\\.msi",
+        "url_template": {
+          "x64": "https://the.earth.li/~sgtatham/putty/{version}/w64/putty.zip",
+          "arm64": "https://the.earth.li/~sgtatham/putty/{version}/wa64/putty.zip"
+        }
+      },
+      "package": {
+        "type": "zip"
+      }
+    },
+    "sharex": {
+      "name": "ShareX",
+      "description": "Screen capture, annotation and file sharing",
+      "homepage": "https://getsharex.com",
+      "target_dir": "ShareX",
+      "executable": "ShareX.exe",
+      "supported_arch": [
+        "x64"
+      ],
+      "version_check": {
+        "type": "github_release",
+        "repo": "ShareX/ShareX",
+        "asset_pattern": "-portable-{arch}\\.zip$"
+      },
+      "package": {
+        "type": "zip"
+      },
+      "post_install": {
+        "remove_files": [
+          "Portable"
+        ]
+      }
+    },
+    "sumatrapdf": {
+      "name": "SumatraPDF",
+      "description": "Fast PDF, ePub and comic book reader",
+      "homepage": "https://www.sumatrapdfreader.org",
+      "target_dir": "SumatraPDF",
+      "executable": "SumatraPDF.exe",
+      "default_args": [
+        "-appdata",
+        "{home}/AppData/Local/SumatraPDF"
+      ],
+      "version_check": {
+        "type": "regex_url",
+        "url": "https://www.sumatrapdfreader.org/download-free-pdf-viewer",
+        "regex": "/dl/rel/([0-9.]+)/SumatraPDF-",
+        "url_template": {
+          "x64": "https://www.sumatrapdfreader.org/dl/rel/{version}/SumatraPDF-{version}-64.exe",
+          "arm64": "https://www.sumatrapdfreader.org/dl/rel/{version}/SumatraPDF-{version}-arm64.exe"
+        }
+      },
+      "package": {
+        "type": "binary"
+      }
+    },
+    "vlc": {
+      "name": "VLC media player",
+      "description": "Plays most video and audio formats",
+      "homepage": "https://www.videolan.org/vlc/",
+      "target_dir": "VLC",
+      "executable": "vlc.exe",
+      "version_check": {
+        "type": "regex_url",
+        "url": "https://download.videolan.org/pub/videolan/vlc/last/",
+        "regex": "vlc-([0-9.]+)\\.tar\\.xz",
+        "url_template": {
+          "x64": "https://download.videolan.org/pub/videolan/vlc/{version}/win64/vlc-{version}-win64.zip",
+          "arm64": "https://download.videolan.org/pub/videolan/vlc/{version}/winarm64/vlc-{version}-winarm64.zip"
+        }
+      },
+      "package": {
+        "type": "zip"
+      }
+    },
+    "vscode": {
+      "name": "Visual Studio Code",
+      "description": "Code editor from Microsoft",
+      "homepage": "https://code.visualstudio.com",
+      "target_dir": "VSCode",
+      "executable": "Code.exe",
+      "version_check": {
+        "type": "json_api",
+        "url": "https://update.code.visualstudio.com/api/update/win32-{arch}-archive/stable/latest",
+        "version_key": "/productVersion",
+        "url_key": "/url"
+      },
+      "package": {
+        "type": "zip"
       }
     },
     "webview2": {
