@@ -6,6 +6,7 @@ members = [
     "crates/engine-x64",
     "crates/engine-x86",
     "crates/injection",
+    "crates/profile",
     "crates/redirector",
     "crates/test-probe"
 ]

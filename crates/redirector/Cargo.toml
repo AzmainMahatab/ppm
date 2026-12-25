@@ -25,6 +25,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 injection = { path = "../injection" }
+portable-profile = { path = "../profile" }
 windows-sys = { workspace = true, features = [
     "Wdk_Foundation",
     "Wdk_System_Registry",

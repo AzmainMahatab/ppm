@@ -6,7 +6,8 @@
 //! folder nobody thought of - `Downloads`, `LocalLow` and `Saved Games` reached the host. Asking
 //! for the default also ignores where the host user moved a folder (Ex: `Downloads` on `D:`),
 //! which is a fact about the host, not about the portable profile. Machine-wide folders
-//! (`ProgramData`, `Windows`, `Public`) have their default outside the profile and are untouched.
+//! (`ProgramData`, `Windows`, `Public`) have their default outside the profile and are untouched,
+//! except that `ProgramData` is where the application's own variable of that name says.
 
 use crate::detour::{guard_detour, hook_export, load_trampoline};
 use crate::registry::hooks::asking_host;
@@ -24,8 +25,8 @@ use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows_sys::Win32::UI::Shell::{
-    CSIDL_FLAG_DONT_VERIFY, ILCreateFromPathW, KF_FLAG_CREATE, KF_FLAG_DEFAULT_PATH, KF_FLAG_DONT_VERIFY,
-    SHGFP_TYPE_DEFAULT,
+    CSIDL_FLAG_DONT_VERIFY, GetAllUsersProfileDirectoryW, ILCreateFromPathW, KF_FLAG_CREATE,
+    KF_FLAG_DEFAULT_PATH, KF_FLAG_DONT_VERIFY, SHGFP_TYPE_DEFAULT,
 };
 use windows_sys::core::{GUID, HRESULT};
 
@@ -58,6 +59,7 @@ type FnSHGetSpecialFolderPathW = unsafe extern "system" fn(HWND, PWSTR, i32, BOO
 type FnSHGetSpecialFolderPathA = unsafe extern "system" fn(HWND, *mut u8, i32, BOOL) -> BOOL;
 type FnSHGetSpecialFolderLocation = unsafe extern "system" fn(HWND, i32, *mut *mut ITEMIDLIST) -> HRESULT;
 type FnGetUserProfileDirectoryW = unsafe extern "system" fn(HANDLE, PWSTR, *mut u32) -> BOOL;
+type FnGetUserProfileDirectoryA = unsafe extern "system" fn(HANDLE, *mut u8, *mut u32) -> BOOL;
 
 /// The trampolines of one function, by the library it was hooked in.
 ///
@@ -81,6 +83,7 @@ static REAL_SH_GET_SPECIAL_FOLDER_PATH_W: Slots = no_trampolines();
 static REAL_SH_GET_SPECIAL_FOLDER_PATH_A: Slots = no_trampolines();
 static REAL_SH_GET_SPECIAL_FOLDER_LOCATION: Slots = no_trampolines();
 static REAL_GET_USER_PROFILE_DIRECTORY_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+static REAL_GET_USER_PROFILE_DIRECTORY_A: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 /// The host user's real profile directory, or `None` when Windows will not name it; every folder
 /// then keeps its host path, which the log reports once.
@@ -148,12 +151,56 @@ fn portable_folder(default: &Path, host_profile: &Path, home: &Path) -> Option<P
     below(default, host_profile).map(|tail| home.join(tail).components().collect())
 }
 
+/// `ProgramData` when the application was given one of its own.
+struct OwnMachineData {
+    host: PathBuf,
+    own: PathBuf,
+}
+
+/// # Why the variable decides
+/// Most applications look for data there that other programs installed, so the host's folder
+/// stays. One that keeps its own data there (Ex: Firefox) gets a `ProgramData` variable from its
+/// catalog entry, and the folder functions must then agree with it.
+static OWN_MACHINE_DATA: LazyLock<Option<OwnMachineData>> = LazyLock::new(|| {
+    let own: PathBuf = PathBuf::from(std::env::var_os("ProgramData")?)
+        .components()
+        .collect();
+    let host = query_host_machine_data()
+        .inspect_err(|error| {
+            tracing::error!("Cannot read the host's ProgramData folder, so it is not redirected: {error}")
+        })
+        .ok()?;
+    below(&host, &own)
+        .is_none()
+        .then_some(OwnMachineData { host, own })
+});
+
+/// # Why not the shell
+/// This runs while the engine answers a registry read, which the shell makes while holding a lock of
+/// its own; asking the shell here can wait for a thread that waits for this value.
+fn query_host_machine_data() -> std::io::Result<PathBuf> {
+    // Why: Windows reads the answer from the registry, and the host's is wanted.
+    let _guard = asking_host();
+    let mut length = 0u32;
+    // SAFETY: the first call only reports the size, which the buffer of the second one has.
+    unsafe {
+        GetAllUsersProfileDirectoryW(std::ptr::null_mut(), &mut length);
+        let mut buffer = vec![0u16; length as usize];
+        if GetAllUsersProfileDirectoryW(buffer.as_mut_ptr(), &mut length) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(wide_to_path(buffer.as_ptr()))
+    }
+}
+
 pub(crate) fn redirect(default: &Path) -> Option<PathBuf> {
-    portable_folder(
-        default,
-        HOST_PROFILE.as_deref()?,
-        &crate::paths::init_paths().user_profile,
-    )
+    let profile = HOST_PROFILE
+        .as_deref()
+        .and_then(|host| portable_folder(default, host, &crate::paths::init_paths().user_profile));
+    profile.or_else(|| {
+        let machine = OWN_MACHINE_DATA.as_ref()?;
+        portable_folder(default, &machine.host, &machine.own)
+    })
 }
 
 /// The portable location of the known folder `id`, or `None` when it is not a per-user folder.
@@ -518,31 +565,56 @@ unsafe extern "system" fn hook_get_user_profile_directory_w(
     let real_fn: FnGetUserProfileDirectoryW =
         unsafe { std::mem::transmute(load_trampoline(&REAL_GET_USER_PROFILE_DIRECTORY_W)) };
     guard_detour!(&IN_SHELL_HOOK, unsafe { real_fn(token, profile_dir, size) }, {
-        if !size.is_null() {
-            let home = path_to_wide(&crate::paths::init_paths().user_profile);
-            let needed_len = home.len() as u32;
-
-            // SAFETY: `size` is non-null (checked above) and is the caller-owned size cell;
-            // `profile_dir` is the caller-owned buffer validated against `needed_len` below.
-            unsafe {
-                if profile_dir.is_null() || *size < needed_len {
-                    *size = needed_len;
-                    // GetUserProfileDirectoryW documents ERROR_INSUFFICIENT_BUFFER for this
-                    // case; without setting it the caller reads whatever error happened to be
-                    // left on the thread and cannot tell a short buffer from a real failure.
-                    SetLastError(ERROR_INSUFFICIENT_BUFFER);
-                    return FALSE;
-                }
-
-                std::ptr::copy_nonoverlapping(home.as_ptr(), profile_dir, home.len());
-                *size = needed_len;
-            }
-            tracing::debug!("GetUserProfileDirectoryW: redirected to Home");
-            return TRUE;
+        if size.is_null() {
+            return unsafe { real_fn(token, profile_dir, size) };
         }
-
-        unsafe { real_fn(token, profile_dir, size) }
+        // SAFETY: the caller's buffer and its size cell, which is non-null.
+        unsafe {
+            fill_sized_buffer(
+                &path_to_wide(&crate::paths::init_paths().user_profile),
+                profile_dir,
+                size,
+            )
+        }
     })
+}
+
+/// Its own implementation in Windows, which does not call the wide form.
+unsafe extern "system" fn hook_get_user_profile_directory_a(
+    token: HANDLE,
+    profile_dir: *mut u8,
+    size: *mut u32,
+) -> BOOL {
+    let real_fn: FnGetUserProfileDirectoryA =
+        unsafe { std::mem::transmute(load_trampoline(&REAL_GET_USER_PROFILE_DIRECTORY_A)) };
+    guard_detour!(&IN_SHELL_HOOK, unsafe { real_fn(token, profile_dir, size) }, {
+        if size.is_null() {
+            return unsafe { real_fn(token, profile_dir, size) };
+        }
+        let home = crate::paths::init_paths().user_profile.to_string_lossy();
+        // SAFETY: the caller's buffer and its size cell, which is non-null.
+        unsafe { fill_sized_buffer(&to_ansi(&home), profile_dir, size) }
+    })
+}
+
+/// Copies `text`, terminator included, and reports its length, or the length needed when the
+/// buffer is absent or too short.
+///
+/// # Safety
+/// `size` must be valid, and `buffer` null or valid for `*size` characters.
+unsafe fn fill_sized_buffer<T: Copy>(text: &[T], buffer: *mut T, size: *mut u32) -> BOOL {
+    let needed = text.len() as u32;
+    // SAFETY: per the contract; the copy runs only when the buffer holds `needed` characters.
+    unsafe {
+        let available = std::mem::replace(&mut *size, needed);
+        if buffer.is_null() || available < needed {
+            // Why: callers tell a short buffer from a real failure by this error.
+            SetLastError(ERROR_INSUFFICIENT_BUFFER);
+            return FALSE;
+        }
+        std::ptr::copy_nonoverlapping(text.as_ptr(), buffer, text.len());
+    }
+    TRUE
 }
 
 pub fn init_hooks() {
@@ -560,6 +632,13 @@ pub fn init_hooks() {
         &REAL_GET_USER_PROFILE_DIRECTORY_W,
         hook_get_user_profile_directory_w as *mut c_void,
     );
+    hook_export(
+        userenv,
+        "GetUserProfileDirectoryA",
+        &REAL_GET_USER_PROFILE_DIRECTORY_A,
+        hook_get_user_profile_directory_a as *mut c_void,
+    );
+    super::environment::init_hooks(userenv);
 
     let windows_storage = crate::host_modules::loaded(windows_sys::core::w!("windows.storage.dll"));
     hook_folder_functions::<SHELL32>("shell32.dll", shell32);

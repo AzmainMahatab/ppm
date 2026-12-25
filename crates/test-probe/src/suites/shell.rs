@@ -22,6 +22,7 @@ use windows_sys::core::GUID;
 use crate::support::{from_wide_ptr, to_ansi};
 
 mod folder_keys;
+mod user_environment;
 
 const MAX_PATH_CHARS: usize = 260;
 const NO_WINDOW: HWND = ptr::null_mut();
@@ -80,6 +81,7 @@ pub(crate) fn run() -> Result<(), String> {
     }
     verify_temporary_folder(&home)?;
     folder_keys::run(&home)?;
+    user_environment::run(&home)?;
     verify_machine_folders_stay()?;
 
     println!("  -> Shell Paths Boundary PASSED!");

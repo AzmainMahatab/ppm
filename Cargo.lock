@@ -1765,6 +1765,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
 
 [[package]]
+name = "portable-profile"
+version = "0.1.2"
+
+[[package]]
 name = "potential_utf"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1796,6 +1800,7 @@ dependencies = [
  "jsonschema",
  "msi",
  "object",
+ "portable-profile",
  "probe-x64",
  "probe-x86",
  "redirector",
@@ -1964,6 +1969,7 @@ dependencies = [
  "hex",
  "injection",
  "parking_lot 0.13.0",
+ "portable-profile",
  "serde",
  "serde_json",
  "tempfile",

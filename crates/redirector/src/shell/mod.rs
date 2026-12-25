@@ -1,4 +1,5 @@
 pub mod badge;
+mod environment;
 pub mod folders;
 pub mod identity;
 

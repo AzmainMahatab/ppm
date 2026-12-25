@@ -114,7 +114,8 @@ graph TD
 | **`RegCloseKey`** | `kernelbase.dll` / `advapi32.dll` | Cleans up handles in `VirtualHandleTable`. |
 | **`CredReadW`/`A`, `CredWriteW`/`A`, `CredDeleteW`/`A`, `CredEnumerateW`/`A`** | `advapi32.dll` | Intercepts credentials and persists to `.ppm/system/credentials.json` (plaintext at rest - see SPEC §3). Reads, deletes and enumerations are clean-roomed: the host credential store is never modified and never leaks into the application. |
 | **`SHGetKnownFolderPath`, `SHGetKnownFolderIDList`, `SHGetFolderPathW`/`A`, `SHGetFolderLocation`, `SHGetSpecialFolderPathW`/`A`, `SHGetSpecialFolderLocation`** | `shell32.dll`, `windows.storage.dll` | Asks Windows for the folder's default path; a default inside the host user's profile is moved to the same place under `<root>\Home`. One rule covers every per-user folder, where a list of folder ids missed `Downloads`, `LocalLow` and `Saved Games`. |
-| **`GetUserProfileDirectoryW`** | `userenv.dll` | Returns `<root>\Home` as user profile directory. |
+| **`GetUserProfileDirectoryW`/`A`** | `userenv.dll` | Returns `<root>\Home` as user profile directory. The two forms are separate implementations. |
+| **`CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUserW`/`A`** | `userenv.dll` | Windows builds these variables from the user's profile, not from the caller's environment, so `%LOCALAPPDATA%` was the host's. The portable profile's variables are put into the block, and strings are expanded against it. Windows' account library finds its cache this way. The ANSI expansion calls the wide one, but in an x64 process on ARM64 that call bypasses the hook, so both are hooked. |
 | **`SetCurrentProcessExplicitAppUserModelID`** | `shell32.dll` | Proactively sets a root-scoped identity (`PPM.Portable.<root-hash>.<App>`) during DLL attach, and maps app-initiated calls into the same isolated domain. |
 A registry handle the engine never watched being opened has no knowable key path. Reads on such
 a handle fall through to the host (the documented copy-on-write behavior), while mutations are
@@ -198,6 +199,7 @@ crates/redirector/src/
 └── shell/                            # Shell & Profile Virtualization
     ├── mod.rs                        # Shell module export & initialization
     ├── folders.rs                    # SHGetKnownFolderPath, GetUserProfileDirectoryW
+    ├── environment.rs                # Environments Windows builds from the user's profile
     ├── identity.rs                   # Root-Scoped AUMID Namespace (policy & hooks)
     └── badge.rs                      # Portable Mode Overlay Badge & Monitor
 ```
@@ -255,6 +257,7 @@ crates/injection/                   # Shared by ppm (root launch) and redirector
     ├── engine.rs                   # choose_engine (pure), ANSI path encoding
     └── helper.rs                   # Helper-route handshake: the helper verifies, the injector confirms
 
+crates/profile/                     # The portable profile's folders and variables, shared by ppm and redirector
 crates/engine-x86/                  # redirector.dll built for i686, embedded by every ppm
 crates/engine-x64/                  # redirector.dll built for x86_64, embedded by ARM64 ppm
 crates/probe-x86/                   # test-probe built for i686 (cross-bitness e2e)
