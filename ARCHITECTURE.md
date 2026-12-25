@@ -89,7 +89,7 @@ graph TD
 │ 1. Registry (CoW)    │ kernelbase.dll / advapi32.dll │ Win32 Application Registry APIs │
 │ 2. Process Spawning  │ kernelbase.dll / kernel32.dll │ CreateProcess W / A / AsUserW   │
 │ 3. Credentials       │ advapi32.dll                  │ Cred Read/Write/Delete/Enumerate│
-│ 4. Shell Paths       │ shell32.dll + userenv.dll     │ Known Folders / Profile Paths   │
+│ 4. Shell Paths       │ shell32 / windows.storage.dll │ Known Folders / Profile Paths   │
 │ 5. Process Identity  │ shell32.dll                   │ SetCurrentProcessExplicitAppId  │
 └──────────────────────┴───────────────────────────────┴─────────────────────────────────┘
 ```
@@ -113,7 +113,7 @@ graph TD
 | **`RegOpenCurrentUser`** | `kernelbase.dll` / `advapi32.dll` | Registers the returned handle as the `HKCU` hive so operations on it stay tracked. |
 | **`RegCloseKey`** | `kernelbase.dll` / `advapi32.dll` | Cleans up handles in `VirtualHandleTable`. |
 | **`CredReadW`/`A`, `CredWriteW`/`A`, `CredDeleteW`/`A`, `CredEnumerateW`/`A`** | `advapi32.dll` | Intercepts credentials and persists to `.ppm/system/credentials.json` (plaintext at rest - see SPEC §3). Reads, deletes and enumerations are clean-roomed: the host credential store is never modified and never leaks into the application. |
-| **`SHGetKnownFolderPath`, `SHGetKnownFolderIDList`, `SHGetFolderPathW`/`A`, `SHGetFolderLocation`, `SHGetSpecialFolderPathW`/`A`, `SHGetSpecialFolderLocation`** | `shell32.dll` | Asks Windows for the folder's default path; a default inside the host user's profile is moved to the same place under `<root>\Home`. One rule covers every per-user folder, where a list of folder ids missed `Downloads`, `LocalLow` and `Saved Games`. |
+| **`SHGetKnownFolderPath`, `SHGetKnownFolderIDList`, `SHGetFolderPathW`/`A`, `SHGetFolderLocation`, `SHGetSpecialFolderPathW`/`A`, `SHGetSpecialFolderLocation`** | `shell32.dll`, `windows.storage.dll` | Asks Windows for the folder's default path; a default inside the host user's profile is moved to the same place under `<root>\Home`. One rule covers every per-user folder, where a list of folder ids missed `Downloads`, `LocalLow` and `Saved Games`. |
 | **`GetUserProfileDirectoryW`** | `userenv.dll` | Returns `<root>\Home` as user profile directory. |
 | **`SetCurrentProcessExplicitAppUserModelID`** | `shell32.dll` | Proactively sets a root-scoped identity (`PPM.Portable.<root-hash>.<App>`) during DLL attach, and maps app-initiated calls into the same isolated domain. |
 A registry handle the engine never watched being opened has no knowable key path. Reads on such
@@ -167,7 +167,7 @@ graph TD
 crates/redirector/src/
 ├── lib.rs                          # DLL Entrypoint (helper check, import restore), Hook Orchestration
 │                                   # & ordinal-1 helper export (ppm_finish_helper)
-├── host_modules.rs                 # advapi32/shell32/userenv as static imports (ADR-008)
+├── host_modules.rs                 # The hooked system modules as static imports (ADR-008)
 ├── paths.rs                        # Path Resolution (Home/, .ppm/logs/, .ppm/system/)
 ├── detour.rs                       # Hook Attach, Re-Entrancy Guard & Export-Resolution Seam
 ├── winstr.rs                       # Win16 String, UTF-16 Encoding & COM-Task Allocators
@@ -179,6 +179,7 @@ crates/redirector/src/
 │   ├── store.rs                    # In-Memory Hive, Ancestor-Aware Tombstones & Op Model
 │   ├── journal.rs                  # Append-Only Op Journal, Replay & Compaction (.ppm/system/registry.jsonl)
 │   ├── change_counter.rs           # Shared Count of Journal Appends, Asked Before Every Read
+│   ├── user_folders.rs             # Folder Values Beneath the Overlay, Naming `Home`
 │   ├── enumeration.rs              # Host+Overlay Merged Listing & Per-Handle Snapshot Cache
 │   ├── handle_table.rs             # Virtual Handle Table, Key Scope & Pseudo-Handle Mapping
 │   ├── key_name.rs                 # One Name per Key: Kernel Names & HKEY_USERS Aliases

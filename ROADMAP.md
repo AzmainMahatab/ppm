@@ -83,10 +83,11 @@
 - [x] R40 Registry writes refused for an unknown key — running the catalog logs no refused registry write. [details](docs/roadmap/R40.md#r40-registry-writes-refused-for-an-unknown-key)
 - [x] R41 A compacted registry journal is always noticed — a process reads the registry correctly after another process compacted the journal, however long it waited. [details](docs/roadmap/R41.md#r41-a-compacted-registry-journal-is-always-noticed)
 - [x] R42 An up-to-date application is recognised — installing or updating an application that is at the latest release downloads nothing. [details](docs/roadmap/R42.md#r42-an-up-to-date-application-is-recognised)
-- [ ] R43 Windows' spell checker writes to the host — spell checking in an isolated application leaves the host user's dictionaries unchanged. [details](docs/roadmap/R43.md#r43-windows-spell-checker-writes-to-the-host)
+- [x] R43 Windows' spell checker writes to the host — spell checking in an isolated application leaves the host user's dictionaries unchanged. [details](docs/roadmap/R43.md#r43-windows-spell-checker-writes-to-the-host)
 - [x] R44 WebView2 applications stay isolated — started as administrator or not, every WebView2 process carries the engine or is protected by its own policy, and nothing is written to the host. [details](docs/roadmap/R44.md#r44-webview2-applications-stay-isolated)
 - [x] R45 Credentials are not lost between processes — processes of one application keep and see each other's saved credentials, and a failed save is reported as failed. [details](docs/roadmap/R45.md#r45-credentials-are-not-lost-between-processes)
 - [x] R46 A process sees what another has just written to the registry — a registry read returns the latest value any process of the application has written. [details](docs/roadmap/R46.md#r46-a-process-sees-what-another-has-just-written-to-the-registry)
+- [ ] R47 Windows' sign-in cache is written on the host — starting Visual Studio Code leaves the host's sign-in cache unchanged. [details](docs/roadmap/R47.md#r47-windows-sign-in-cache-is-written-on-the-host)
 
 ## Side quests
 

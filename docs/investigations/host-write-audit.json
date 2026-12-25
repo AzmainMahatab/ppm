@@ -1,0 +1,474 @@
+{
+  "before": {
+    "antigravity (full)": {
+      "engine": {
+        "with": {
+          "Antigravity.exe": 1,
+          "Antigravity.exe gpu-process": 1,
+          "Antigravity.exe renderer": 3,
+          "Antigravity.exe utility": 1,
+          "language_server.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {
+        "Antigravity.exe: %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Spelling\\en-US\\default.acl": 1,
+        "Antigravity.exe: %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Spelling\\en-US\\default.exc": 1
+      }
+    },
+    "antigravity (restricted)": {
+      "engine": {
+        "with": {
+          "Antigravity.exe": 1,
+          "Antigravity.exe gpu-process": 1,
+          "Antigravity.exe renderer": 3,
+          "Antigravity.exe utility": 1,
+          "language_server.exe": 1
+        },
+        "without": {
+          "conhost.exe": 2,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {
+        "Antigravity.exe: %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Spelling\\en-US\\default.acl": 1,
+        "Antigravity.exe: %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Spelling\\en-US\\default.exc": 1
+      }
+    },
+    "antigravity-manager (full)": {
+      "engine": {
+        "with": {
+          "antigravity-tools.exe": 1
+        },
+        "without": {
+          "msedgewebview2.exe": 1,
+          "msedgewebview2.exe crashpad-handler": 1,
+          "msedgewebview2.exe gpu-process": 1,
+          "msedgewebview2.exe renderer": 2,
+          "msedgewebview2.exe utility": 2,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Edge": 6,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Edge dr": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Edge lastrun": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Edge urlstats": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Edge usagestats": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView UsageStatsInSample": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\BLBeacon": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\BLBeacon failed_count": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\BLBeacon state": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\BLBeacon version": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default": 30,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default browser.show_home_button": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default default_search_provider_data.template_url_data": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default edge.services.account_id": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default edge.services.last_username": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default enterprise_signin.policy_recovery_token": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default extensions.install.initiallist": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default extensions.install.initialprovidername": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default extensions.ui.developer_mode": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default google.services.last_signed_in_username": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default homepage": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default homepage_is_newtabpage": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default media.cdm.origin_data": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default media.storage_id_salt": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default pinned_tabs": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default prefs.preference_reset_time": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default profile.content_settings.exceptions.file_system_access_chooser_data": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default profile.content_settings.exceptions.file_system_access_extended_permission": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default profile.content_settings.exceptions.file_system_read_guard": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default profile.content_settings.exceptions.file_system_write_guard": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default profile.default_content_setting_values.file_system_access_extended_permission": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default profile.default_content_setting_values.file_system_read_guard": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default profile.default_content_setting_values.file_system_write_guard": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default safebrowsing.incidents_sent": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default schedule_to_flush_to_disk": 3,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default search_provider_overrides": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default session.restore_on_startup": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default session.startup_urls": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default\\extensions.settings": 2,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default\\extensions.settings dgiklkfkllikcanfonkcabmbdfmgleag": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\PreferenceMACs\\Default\\extensions.settings mhjfbmdgcfjbbpaeojofohoefgiehjai": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\StabilityMetrics": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView\\StabilityMetrics user_experience_metrics.stability.exited_cleanly": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.pdf\\UserChoice": 2,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.pdf\\UserChoice Hash": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\FileAssociations": 6,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\FileAssociations LastResetTime": 2,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\FileAssociations ResetCount": 2,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\http\\UserChoice": 2,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\http\\UserChoice Hash": 1
+      }
+    },
+    "antigravity-manager (restricted)": {
+      "engine": {
+        "with": {
+          "antigravity-tools.exe": 1,
+          "msedgewebview2.exe": 1,
+          "msedgewebview2.exe crashpad-handler": 1,
+          "msedgewebview2.exe gpu-process": 1,
+          "msedgewebview2.exe utility": 2
+        },
+        "without": {
+          "conhost.exe": 1,
+          "msedgewebview2.exe renderer": 2,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView": 1,
+        "msedgewebview2.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\EdgeWebView UsageStatsInSample": 1
+      }
+    },
+    "obsidian (full)": {
+      "engine": {
+        "with": {
+          "Obsidian.exe": 1,
+          "Obsidian.exe gpu-process": 1,
+          "Obsidian.exe renderer": 1,
+          "Obsidian.exe utility": 1
+        },
+        "without": {
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {
+        "Obsidian.exe: %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Spelling\\en-US\\default.acl": 1,
+        "Obsidian.exe: %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Spelling\\en-US\\default.exc": 1
+      }
+    },
+    "obsidian (restricted)": {
+      "engine": {
+        "with": {
+          "Obsidian.exe": 1,
+          "Obsidian.exe gpu-process": 1,
+          "Obsidian.exe renderer": 1,
+          "Obsidian.exe utility": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {
+        "Obsidian.exe: %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Spelling\\en-US\\default.acl": 1,
+        "Obsidian.exe: %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Spelling\\en-US\\default.exc": 1
+      }
+    },
+    "paint-net (full)": {
+      "engine": {
+        "with": {
+          "paintdotnet.exe": 1
+        },
+        "without": {
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "paint-net (restricted)": {
+      "engine": {
+        "with": {
+          "paintdotnet.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "sharex (full)": {
+      "engine": {
+        "with": {
+          "ShareX.exe": 1
+        },
+        "without": {
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "sharex (restricted)": {
+      "engine": {
+        "with": {
+          "ShareX.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "vscode (full)": {
+      "engine": {
+        "with": {
+          "Code.exe": 1,
+          "Code.exe gpu-process": 1,
+          "Code.exe renderer": 1,
+          "Code.exe utility": 5,
+          "copilot-runtime.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "crashhelper.exe": 1,
+          "firefox.exe": 2,
+          "git.exe": 5,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {
+        "Code.exe: %USERPROFILE%\\AppData\\Local\\Microsoft\\TokenBroker\\Cache\\01c5cb21ab1d4fd56e65159d6c36cd5db1f647e1.tbres": 1,
+        "Code.exe: %USERPROFILE%\\AppData\\Local\\Microsoft\\TokenBroker\\Cache\\678fef1695c1ab31aea8751bb116b7ec3d8f13ee.tbres": 1,
+        "Code.exe: %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Spelling\\en-US\\default.acl": 1,
+        "Code.exe: %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Spelling\\en-US\\default.exc": 1,
+        "firefox.exe: %USERPROFILE%\\AppData\\Local\\Temp\\firefox": 1,
+        "firefox.exe: %USERPROFILE%\\AppData\\Local\\Temp\\firefox\\parent.lock": 1,
+        "firefox.exe: %USERPROFILE%\\AppData\\Roaming\\Mozilla\\Firefox\\Background Tasks Profiles\\g3jriq1d.MozillaBackgroundTask-308046B0AF4A39CB-defaultagent\\.startup-incomplete": 1,
+        "firefox.exe: %USERPROFILE%\\AppData\\Roaming\\Mozilla\\Firefox\\Background Tasks Profiles\\g3jriq1d.MozillaBackgroundTask-308046B0AF4A39CB-defaultagent\\compatibility.ini": 1,
+        "firefox.exe: %USERPROFILE%\\AppData\\Roaming\\Mozilla\\Firefox\\Background Tasks Profiles\\g3jriq1d.MozillaBackgroundTask-308046B0AF4A39CB-defaultagent\\datareporting\\glean\\client_id.txt": 1,
+        "firefox.exe: %USERPROFILE%\\AppData\\Roaming\\Mozilla\\Firefox\\Background Tasks Profiles\\g3jriq1d.MozillaBackgroundTask-308046B0AF4A39CB-defaultagent\\datareporting\\glean\\db": 47,
+        "firefox.exe: %USERPROFILE%\\AppData\\Roaming\\Mozilla\\Firefox\\Background Tasks Profiles\\g3jriq1d.MozillaBackgroundTask-308046B0AF4A39CB-defaultagent\\datareporting\\glean\\db\\data.safe.tmp": 94,
+        "firefox.exe: %USERPROFILE%\\AppData\\Roaming\\Mozilla\\Firefox\\Background Tasks Profiles\\g3jriq1d.MozillaBackgroundTask-308046B0AF4A39CB-defaultagent\\datareporting\\glean\\pending_pings": 1,
+        "firefox.exe: %USERPROFILE%\\AppData\\Roaming\\Mozilla\\Firefox\\Background Tasks Profiles\\g3jriq1d.MozillaBackgroundTask-308046B0AF4A39CB-defaultagent\\datareporting\\glean\\tmp\\a3ae5377-e639-4703-aad6-082de1506102": 2,
+        "firefox.exe: %USERPROFILE%\\AppData\\Roaming\\Mozilla\\Firefox\\Background Tasks Profiles\\g3jriq1d.MozillaBackgroundTask-308046B0AF4A39CB-defaultagent\\prefs.js": 1,
+        "firefox.exe: %USERPROFILE%\\AppData\\Roaming\\Mozilla\\Firefox\\profiles.ini": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.pdf\\UserChoice": 2,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.pdf\\UserChoice Hash": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\FileAssociations": 6,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\FileAssociations LastResetTime": 2,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\FileAssociations ResetCount": 2,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Internet Settings\\ZoneMap": 2,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\http\\UserChoice": 3,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\http\\UserChoice Hash": 2,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\Default Browser Agent": 4,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\Default Browser Agent CurrentDefault": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\Default Browser Agent LastPingSentAt": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\Default Browser Agent PingCurrentIsPinned": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\Default Browser Agent PingCurrentOSVersion": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\DllPrefetchExperiment": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\DllPrefetchExperiment C:\\Program Files\\Mozilla Firefox\\firefox.exe": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\Launcher": 3,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\Launcher C:\\Program Files\\Mozilla Firefox\\firefox.exe|Blocklist": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\Launcher C:\\Program Files\\Mozilla Firefox\\firefox.exe|Browser": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\Launcher C:\\Program Files\\Mozilla Firefox\\firefox.exe|Image": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\Launcher C:\\Program Files\\Mozilla Firefox\\firefox.exe|Launcher": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\Launcher C:\\Program Files\\Mozilla Firefox\\firefox.exe|Telemetry": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\PreXULSkeletonUISettings": 1,
+        "firefox.exe: \\REGISTRY\\USER\\<user>\\SOFTWARE\\Mozilla\\Firefox\\PreXULSkeletonUISettings C:\\Program Files\\Mozilla Firefox\\firefox.exe|Progress": 2,
+        "git.exe: %USERPROFILE%\\AppData\\Local\\Packages\\Microsoft.AAD.BrokerPlugin_cw5n1h2txyewy\\Settings\\settings.dat": 1
+      }
+    },
+    "vscode (restricted)": {
+      "engine": {
+        "with": {
+          "Code.exe": 1,
+          "Code.exe gpu-process": 1,
+          "Code.exe renderer": 1,
+          "Code.exe utility": 5,
+          "copilot-runtime.exe": 1
+        },
+        "without": {
+          "MoUsoCoreWorker.exe": 1,
+          "conhost.exe": 6,
+          "git.exe": 4,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {
+        "Code.exe: %USERPROFILE%\\AppData\\Local\\Microsoft\\TokenBroker\\Cache\\678fef1695c1ab31aea8751bb116b7ec3d8f13ee.tbres": 1,
+        "Code.exe: %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Spelling\\en-US\\default.acl": 1,
+        "Code.exe: %USERPROFILE%\\AppData\\Roaming\\Microsoft\\Spelling\\en-US\\default.exc": 1,
+        "git.exe: %USERPROFILE%\\AppData\\Local\\Packages\\Microsoft.AAD.BrokerPlugin_cw5n1h2txyewy\\Settings\\settings.dat": 1
+      }
+    }
+  },
+  "after": {
+    "antigravity (full)": {
+      "engine": {
+        "with": {
+          "Antigravity.exe": 1,
+          "Antigravity.exe gpu-process": 1,
+          "Antigravity.exe renderer": 3,
+          "Antigravity.exe utility": 1,
+          "language_server.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "antigravity (restricted)": {
+      "engine": {
+        "with": {
+          "Antigravity.exe": 1,
+          "Antigravity.exe gpu-process": 1,
+          "Antigravity.exe renderer": 3,
+          "Antigravity.exe utility": 1,
+          "language_server.exe": 1
+        },
+        "without": {
+          "conhost.exe": 2,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "antigravity-manager (full)": {
+      "engine": {
+        "with": {
+          "antigravity-tools.exe": 1,
+          "msedgewebview2.exe": 1,
+          "msedgewebview2.exe crashpad-handler": 2,
+          "msedgewebview2.exe gpu-process": 1,
+          "msedgewebview2.exe utility": 2
+        },
+        "without": {
+          "msedgewebview2.exe renderer": 2,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "antigravity-manager (restricted)": {
+      "engine": {
+        "with": {
+          "antigravity-tools.exe": 1,
+          "msedgewebview2.exe": 1,
+          "msedgewebview2.exe crashpad-handler": 2,
+          "msedgewebview2.exe gpu-process": 1,
+          "msedgewebview2.exe utility": 2
+        },
+        "without": {
+          "conhost.exe": 1,
+          "msedgewebview2.exe renderer": 2,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "obsidian (full)": {
+      "engine": {
+        "with": {
+          "Obsidian.exe": 1,
+          "Obsidian.exe gpu-process": 1,
+          "Obsidian.exe renderer": 1,
+          "Obsidian.exe utility": 1
+        },
+        "without": {
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "obsidian (restricted)": {
+      "engine": {
+        "with": {
+          "Obsidian.exe": 1,
+          "Obsidian.exe gpu-process": 1,
+          "Obsidian.exe renderer": 1,
+          "Obsidian.exe utility": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "paint-net (full)": {
+      "engine": {
+        "with": {
+          "paintdotnet.exe": 1
+        },
+        "without": {
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "paint-net (restricted)": {
+      "engine": {
+        "with": {
+          "paintdotnet.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "sharex (full)": {
+      "engine": {
+        "with": {
+          "ShareX.exe": 1
+        },
+        "without": {
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "sharex (restricted)": {
+      "engine": {
+        "with": {
+          "ShareX.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "vscode (full)": {
+      "engine": {
+        "with": {
+          "Code.exe": 1,
+          "Code.exe gpu-process": 1,
+          "Code.exe renderer": 1,
+          "Code.exe utility": 5,
+          "copilot-runtime.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {
+        "Code.exe: %USERPROFILE%\\AppData\\Local\\Microsoft\\TokenBroker\\Cache\\01c5cb21ab1d4fd56e65159d6c36cd5db1f647e1.tbres": 1,
+        "Code.exe: %USERPROFILE%\\AppData\\Local\\Microsoft\\TokenBroker\\Cache\\678fef1695c1ab31aea8751bb116b7ec3d8f13ee.tbres": 1
+      }
+    },
+    "vscode (restricted)": {
+      "engine": {
+        "with": {
+          "Code.exe": 1,
+          "Code.exe gpu-process": 1,
+          "Code.exe renderer": 1,
+          "Code.exe utility": 5,
+          "copilot-runtime.exe": 1
+        },
+        "without": {
+          "conhost.exe": 2,
+          "crashhelper.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {
+        "Code.exe: %USERPROFILE%\\AppData\\Local\\Microsoft\\TokenBroker\\Cache\\01c5cb21ab1d4fd56e65159d6c36cd5db1f647e1.tbres": 1,
+        "Code.exe: %USERPROFILE%\\AppData\\Local\\Microsoft\\TokenBroker\\Cache\\678fef1695c1ab31aea8751bb116b7ec3d8f13ee.tbres": 1
+      }
+    }
+  }
+}

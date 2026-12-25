@@ -1,4 +1,4 @@
-use crate::detour::{guard_detour, hook_export, load_trampoline, try_load_trampoline};
+use crate::detour::{ReenterGuard, guard_detour, hook_export, load_trampoline, try_load_trampoline};
 use crate::registry::enumeration::{HostListing, KeyView, ValueOrigin, cached_view, merge};
 use crate::registry::handle_table::{KeyScope, get_handle_table};
 use crate::registry::key_name;
@@ -34,6 +34,12 @@ const MAX_EXPANDED_WCHARS: u32 = 32 * 1024;
 
 thread_local! {
     pub(super) static IN_REG_HOOK: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Makes this thread's registry calls reach the host until the guard is dropped. `None` when they
+/// do already, inside a hook.
+pub(crate) fn asking_host() -> Option<ReenterGuard> {
+    ReenterGuard::enter(&IN_REG_HOOK)
 }
 
 /// Joins an open-key base path with a subkey the way the Win32 registry APIs compose them,

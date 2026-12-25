@@ -27,6 +27,28 @@ static SHELL32_IMPORT: unsafe extern "system" fn(*const GUID, u32, HANDLE, *mut 
 static USERENV_IMPORT: unsafe extern "system" fn(HANDLE, PWSTR, *mut u32) -> BOOL =
     windows_sys::Win32::UI::Shell::GetUserProfileDirectoryW;
 
+// Why declared here: the bindings know this function only as an export of shell32.dll.
+#[cfg_attr(
+    target_arch = "x86",
+    link(
+        name = "windows.storage.dll",
+        kind = "raw-dylib",
+        modifiers = "+verbatim",
+        import_name_type = "undecorated"
+    )
+)]
+#[cfg_attr(
+    not(target_arch = "x86"),
+    link(name = "windows.storage.dll", kind = "raw-dylib", modifiers = "+verbatim")
+)]
+unsafe extern "system" {
+    #[link_name = "SHGetFolderPathEx"]
+    fn storage_folder_path(id: *const GUID, flags: u32, token: HANDLE, path: PWSTR, length: u32) -> HRESULT;
+}
+
+static WINDOWS_STORAGE_IMPORT: unsafe extern "system" fn(*const GUID, u32, HANDLE, PWSTR, u32) -> HRESULT =
+    storage_folder_path;
+
 /// A hooked system module, already loaded and initialized by the time the engine attaches.
 ///
 /// Returns null only if `name` is not among the engine's imports - a programming error that the
@@ -34,7 +56,12 @@ static USERENV_IMPORT: unsafe extern "system" fn(HANDLE, PWSTR, *mut u32) -> BOO
 pub(crate) fn loaded(name: PCWSTR) -> HMODULE {
     // Why: `#[used]` alone does not survive `/OPT:REF`; taking the statics' addresses from live
     //      code keeps their import relocations in the image.
-    std::hint::black_box((&ADVAPI32_IMPORT, &SHELL32_IMPORT, &USERENV_IMPORT));
+    std::hint::black_box((
+        &ADVAPI32_IMPORT,
+        &SHELL32_IMPORT,
+        &USERENV_IMPORT,
+        &WINDOWS_STORAGE_IMPORT,
+    ));
     // SAFETY: `name` is a NUL-terminated module name; the lookup takes no loader action.
     unsafe { GetModuleHandleW(name) }
 }

@@ -75,6 +75,7 @@ function Test-UnderRoot([string] $Path) {
 # started by a service on their behalf names them only as its parent at run time, not as its creator.
 $parents = @{}
 Get-CimInstance Win32_Process | ForEach-Object { $parents[[int] $_.ProcessId] = [int] $_.ParentProcessId }
+# Why several names for one number: Windows reuses the number of a process that has ended.
 $tree = @{}
 "== processes"
 $starts = @(Read-AuditEvent 4688)
@@ -83,11 +84,13 @@ foreach ($start in $starts) {
     $creator = [Convert]::ToInt32($start.ProcessId, 16)
     $parent = $parents[$id] ?? 0
     if (-not ($tree[$creator] -or $tree[$parent] -or (Test-UnderRoot $start.NewProcessName))) { continue }
-    $process = Get-Process -Id $id -ErrorAction Ignore
+    $name = Split-Path $start.NewProcessName -Leaf
+    $process = Get-Process -Id $id -ErrorAction Ignore |
+        Where-Object ProcessName -eq (Split-Path $start.NewProcessName -LeafBase)
     $engine = if ($process) { [bool] ($process.Modules.ModuleName -match "^redirector(32|64)\.dll$") } else { "ended" }
-    $tree[$id] = Split-Path $start.NewProcessName -Leaf
+    $tree[$id] = @($tree[$id]) + $name
     $command = "$($start.CommandLine)"
-    "{0,-26} pid {1,-6} creator {2} ({3}) parent {4} elevation {5} engine {6}`n      {7}" -f $tree[$id], $id, $creator,
+    "{0,-26} pid {1,-6} creator {2} ({3}) parent {4} elevation {5} engine {6}`n      {7}" -f $name, $id, $creator,
         (Split-Path "$($start.ParentProcessName)" -Leaf), $parent, $start.TokenElevationType, $engine,
         $command.Substring(0, [Math]::Min(400, $command.Length))
 }
@@ -100,8 +103,9 @@ if ($tree.Count -eq 0) {
 "== host writes"
 Read-AuditEvent 4663, 4657 | ForEach-Object {
     $id = [Convert]::ToInt32($_.ProcessId, 16)
-    if ($tree[$id] -and -not (Test-UnderRoot $_.ObjectName)) {
-        "{0,-24} {1} {2} {3}" -f $tree[$id], $_.ObjectName, $_.ObjectValueName, $_.AccessMask
+    $name = Split-Path $_.ProcessName -Leaf
+    if ($tree[$id] -contains $name -and -not (Test-UnderRoot $_.ObjectName)) {
+        "{0,-24} {1} {2} {3}" -f $name, $_.ObjectName, $_.ObjectValueName, $_.AccessMask
     }
 } | Group-Object | Sort-Object Name | ForEach-Object { "{0,4} {1}" -f $_.Count, $_.Name }
 

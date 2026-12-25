@@ -1,5 +1,6 @@
 use crate::registry::change_counter::ChangeCounter;
 use crate::registry::journal::{Journal, RegistryOp};
+use crate::registry::user_folders;
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -19,6 +20,24 @@ pub struct SerializedValue {
     //      before this field existed, where the folded name is the only name on record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub display_name: Option<String>,
+}
+
+impl SerializedValue {
+    /// The answer to a read of this value, which is stored as `key` / `name`.
+    fn resolution(&self, key: &str, name: &str) -> ValueResolution {
+        match hex::decode(&self.data_hex) {
+            Ok(data) => ValueResolution::Virtual {
+                val_type: self.val_type,
+                data,
+            },
+            Err(e) => {
+                tracing::error!(
+                    "Registry overlay value '{key}' / '{name}' has unreadable stored bytes ({e}); reading as absent rather than falling through to the host"
+                );
+                ValueResolution::Corrupt
+            }
+        }
+    }
 }
 
 fn is_not_set(flag: &bool) -> bool {
@@ -106,6 +125,12 @@ pub struct OverlayKeyView {
     pub host_subkeys_masked: bool,
 }
 
+/// Finds the stand-in values of a key by its normalized path.
+///
+/// Why a lookup and not a map: working the values out asks Windows for the profile, which must not
+/// happen on an unrelated read, such as one Windows makes while it answers that very question.
+pub(crate) type BaseLayer = fn(&str) -> Option<&'static SerializedKey>;
+
 pub struct VirtualRegistry {
     data: RwLock<VirtualRegistryData>,
     // Intention: Serialize journal access independently of the hive lock.
@@ -122,11 +147,13 @@ pub struct VirtualRegistry {
     //      the moment the overlay actually changes.
     generation: AtomicU64,
     changes: Option<Arc<ChangeCounter>>,
+    /// Values that stand in for the host's own where the overlay holds nothing. Never recorded.
+    base: BaseLayer,
 }
 
 static REGISTRY_STORE: LazyLock<VirtualRegistry> = LazyLock::new(|| {
     let cfg = crate::paths::init_paths();
-    VirtualRegistry::new(cfg.registry_json.clone())
+    VirtualRegistry::new(cfg.registry_json.clone(), user_folders::portable_key)
 });
 
 pub fn get_registry_store() -> &'static VirtualRegistry {
@@ -140,7 +167,7 @@ pub fn get_registry_store() -> &'static VirtualRegistry {
 /// Ancestor resolution walks the key one separator at a time, so every spelling of a path
 /// must reduce to exactly one key. Two spellings addressing two entries would let a
 /// tombstone on a parent miss its own children.
-fn normalize_key(key: &str) -> String {
+pub(super) fn normalize_key(key: &str) -> String {
     let mut normalized = String::with_capacity(key.len());
     for segment in key_segments(key) {
         if !normalized.is_empty() {
@@ -284,7 +311,7 @@ fn tombstone_descendants(data: &mut VirtualRegistryData, norm_key: &str) {
 
 impl VirtualRegistry {
     /// Opens the hive at `path`, replaying its journal (and migrating a legacy snapshot).
-    pub fn new(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf, base: BaseLayer) -> Self {
         let mut journal = Journal::open(&path);
         let mut data = VirtualRegistryData::default();
 
@@ -299,6 +326,7 @@ impl VirtualRegistry {
             data: RwLock::new(data),
             journal: Mutex::new(journal),
             generation: AtomicU64::new(0),
+            base,
         }
     }
 
@@ -393,6 +421,18 @@ impl VirtualRegistry {
             view.host_values_masked = node.host_values_masked;
             view.host_subkeys_masked = node.host_subkeys_masked;
         }
+        if let Some(base) = (self.base)(&norm_key)
+            && !view.host_values_masked
+        {
+            let held = data.keys.get(&norm_key);
+            view.value_names.extend(
+                base.values
+                    .iter()
+                    .filter(|(name, _)| !view.masked_values.contains(*name))
+                    .filter(|(name, _)| held.is_none_or(|node| !node.values.contains_key(*name)))
+                    .map(|(name, value)| value.display_name.clone().unwrap_or_else(|| name.clone())),
+            );
+        }
 
         // `HashMap` iteration order is arbitrary; an enumeration must not reorder between two
         // walks of an unchanged hive.
@@ -428,18 +468,7 @@ impl VirtualRegistry {
                 return ValueResolution::Masked;
             }
             if let Some(val) = node.values.get(&norm_val) {
-                return match hex::decode(&val.data_hex) {
-                    Ok(data) => ValueResolution::Virtual {
-                        val_type: val.val_type,
-                        data,
-                    },
-                    Err(e) => {
-                        tracing::error!(
-                            "Registry overlay value '{norm_key}' / '{norm_val}' has unreadable stored bytes ({e}); reading as absent rather than falling through to the host"
-                        );
-                        ValueResolution::Corrupt
-                    }
-                };
+                return val.resolution(&norm_key, &norm_val);
             }
             if node.deleted_values.contains(&norm_val) || node.host_values_masked {
                 return ValueResolution::Masked;
@@ -449,7 +478,11 @@ impl VirtualRegistry {
         // No overlay entry for the value itself: an ancestor tombstone can still hide it.
         match resolve_key_in(&data, &norm_key) {
             KeyResolution::Masked => ValueResolution::Masked,
-            KeyResolution::Virtual | KeyResolution::PassThrough => ValueResolution::PassThrough,
+            KeyResolution::Virtual | KeyResolution::PassThrough => (self.base)(&norm_key)
+                .and_then(|node| node.values.get(&norm_val))
+                .map_or(ValueResolution::PassThrough, |value| {
+                    value.resolution(&norm_key, &norm_val)
+                }),
         }
     }
 
@@ -578,8 +611,47 @@ mod tests {
 
     fn store() -> (tempfile::TempDir, VirtualRegistry) {
         let dir = tempfile::tempdir().expect("tempdir");
-        let store = VirtualRegistry::new(dir.path().join("registry.json"));
+        let store = VirtualRegistry::new(dir.path().join("registry.json"), |_| None);
         (dir, store)
+    }
+
+    /// The application's own write and delete come before the values that stand in for the host's.
+    #[test]
+    fn the_base_answers_only_where_the_overlay_holds_nothing() {
+        static FOLDERS: LazyLock<SerializedKey> = LazyLock::new(|| {
+            let value = |name: &str| SerializedValue {
+                val_type: 1,
+                data_hex: "aa".to_string(),
+                display_name: Some(name.to_string()),
+            };
+            SerializedKey {
+                values: ["Kept", "Written", "Deleted"]
+                    .map(|name| (name.to_lowercase(), value(name)))
+                    .into(),
+                ..SerializedKey::default()
+            }
+        });
+        let base: BaseLayer = |key| (key == r"HKCU\FOLDERS").then(|| &*FOLDERS);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("registry.json");
+        let store = VirtualRegistry::new(path.clone(), base);
+        store.set_value(r"HKCU\Folders", "Written", 1, &[0xBB]);
+        store.delete_value(r"HKCU\Folders", "Deleted");
+
+        let read = |name: &str| store.resolve_value(r"HKCU\Folders", name);
+        assert_eq!(virtual_bytes(read("kept")), (1, vec![0xAA]));
+        assert_eq!(virtual_bytes(read("Written")), (1, vec![0xBB]));
+        assert_eq!(read("Deleted"), ValueResolution::Masked);
+        assert_eq!(read("Other"), ValueResolution::PassThrough);
+        let view = store.overlay_key_view(r"HKCU\Folders").expect("the key exists");
+        assert_eq!(view.value_names, ["Kept", "Written"]);
+
+        // A process without the base finds only what the application wrote.
+        let reopened = VirtualRegistry::new(path, |_| None);
+        assert_eq!(
+            reopened.resolve_value(r"HKCU\Folders", "Kept"),
+            ValueResolution::PassThrough
+        );
     }
 
     fn virtual_bytes(resolution: ValueResolution) -> (u32, Vec<u8>) {
@@ -593,7 +665,7 @@ mod tests {
     #[test]
     fn a_read_sees_what_another_process_has_written() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let open = || VirtualRegistry::new(dir.path().join("registry.json"));
+        let open = || VirtualRegistry::new(dir.path().join("registry.json"), |_| None);
         let (application, child) = (open(), open());
         let value = |registry: &VirtualRegistry| registry.resolve_value("HKCU\\Software\\App", "Setting");
         assert_eq!(value(&application), ValueResolution::PassThrough);
@@ -620,7 +692,7 @@ mod tests {
         let reg_file = temp_dir.path().join("registry.json");
 
         {
-            let store = VirtualRegistry::new(reg_file.clone());
+            let store = VirtualRegistry::new(reg_file.clone(), |_| None);
             store.set_value("HKCU\\Software\\MyApp", "Greeting", 1, b"HelloVirtualWorld\0");
             store.set_value("HKCU\\Software\\MyApp", "Deleted", 2, b"x");
             store.set_value("HKCU\\Software\\Other", "Keep", 3, b"ok");
@@ -629,7 +701,7 @@ mod tests {
         }
         // `store` is dropped: the on-disk hive is the only state left.
 
-        let reopened = VirtualRegistry::new(reg_file.clone());
+        let reopened = VirtualRegistry::new(reg_file.clone(), |_| None);
 
         // Surviving values round-trip with type and bytes intact.
         let (val_type, bytes) = virtual_bytes(reopened.resolve_value("hkcu\\software\\myapp", "GREETING"));
@@ -890,12 +962,12 @@ mod tests {
         let reg_file = temp_dir.path().join("registry.json");
 
         {
-            let store = VirtualRegistry::new(reg_file.clone());
+            let store = VirtualRegistry::new(reg_file.clone(), |_| None);
             store.create_key("HKCU\\Software\\MyApp\\SubKey");
             store.set_value("HKCU\\Software\\MyApp", "ProxyServer", 1, b"x");
         }
 
-        let reopened = VirtualRegistry::new(reg_file);
+        let reopened = VirtualRegistry::new(reg_file, |_| None);
         let view = reopened
             .overlay_key_view("HKCU\\Software\\MyApp")
             .expect("the reloaded key is live");
@@ -937,7 +1009,7 @@ mod tests {
         );
         std::fs::write(&reg_file, seeded_hive).expect("seed hive");
 
-        let store = VirtualRegistry::new(reg_file);
+        let store = VirtualRegistry::new(reg_file, |_| None);
 
         assert_eq!(
             store.resolve_value("HKCU\\Software\\App", "V"),

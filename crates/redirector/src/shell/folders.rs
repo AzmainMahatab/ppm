@@ -9,6 +9,7 @@
 //! (`ProgramData`, `Windows`, `Public`) have their default outside the profile and are untouched.
 
 use crate::detour::{guard_detour, hook_export, load_trampoline};
+use crate::registry::hooks::asking_host;
 use crate::winstr::{alloc_cotask_wide_string, path_to_wide, to_ansi, wide_to_path};
 use crate::{BOOL, FALSE, TRUE};
 use std::cell::Cell;
@@ -17,7 +18,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::AtomicPtr;
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_INSUFFICIENT_BUFFER, GetLastError, HANDLE, HWND, S_OK, SetLastError,
+    CloseHandle, ERROR_INSUFFICIENT_BUFFER, GetLastError, HANDLE, HMODULE, HWND, S_OK, SetLastError,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
@@ -58,14 +59,27 @@ type FnSHGetSpecialFolderPathA = unsafe extern "system" fn(HWND, *mut u8, i32, B
 type FnSHGetSpecialFolderLocation = unsafe extern "system" fn(HWND, i32, *mut *mut ITEMIDLIST) -> HRESULT;
 type FnGetUserProfileDirectoryW = unsafe extern "system" fn(HANDLE, PWSTR, *mut u32) -> BOOL;
 
-static REAL_SH_GET_KNOWN_FOLDER_PATH: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static REAL_SH_GET_KNOWN_FOLDER_ID_LIST: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static REAL_SH_GET_FOLDER_PATH_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static REAL_SH_GET_FOLDER_PATH_A: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static REAL_SH_GET_FOLDER_LOCATION: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static REAL_SH_GET_SPECIAL_FOLDER_PATH_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static REAL_SH_GET_SPECIAL_FOLDER_PATH_A: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static REAL_SH_GET_SPECIAL_FOLDER_LOCATION: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+/// The trampolines of one function, by the library it was hooked in.
+///
+/// # Why two libraries
+/// `shell32.dll` and `windows.storage.dll` each hold a complete copy of the folder functions.
+/// Applications import the first; Windows' own components reach the second through an API set.
+type Slots = [AtomicPtr<c_void>; 2];
+const SHELL32: usize = 0;
+const WINDOWS_STORAGE: usize = 1;
+
+const fn no_trampolines() -> Slots {
+    [const { AtomicPtr::new(std::ptr::null_mut()) }; 2]
+}
+
+static REAL_SH_GET_KNOWN_FOLDER_PATH: Slots = no_trampolines();
+static REAL_SH_GET_KNOWN_FOLDER_ID_LIST: Slots = no_trampolines();
+static REAL_SH_GET_FOLDER_PATH_W: Slots = no_trampolines();
+static REAL_SH_GET_FOLDER_PATH_A: Slots = no_trampolines();
+static REAL_SH_GET_FOLDER_LOCATION: Slots = no_trampolines();
+static REAL_SH_GET_SPECIAL_FOLDER_PATH_W: Slots = no_trampolines();
+static REAL_SH_GET_SPECIAL_FOLDER_PATH_A: Slots = no_trampolines();
+static REAL_SH_GET_SPECIAL_FOLDER_LOCATION: Slots = no_trampolines();
 static REAL_GET_USER_PROFILE_DIRECTORY_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 /// The host user's real profile directory, or `None` when Windows will not name it; every folder
@@ -90,6 +104,8 @@ fn query_host_profile() -> std::io::Result<PathBuf> {
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
             return Err(std::io::Error::last_os_error());
         }
+        // Why: Windows reads the answer from the registry, and the host's is wanted.
+        let _guard = asking_host();
         let mut length = 0u32;
         real_fn(token, std::ptr::null_mut(), &mut length);
         let mut buffer = vec![0u16; length as usize];
@@ -132,7 +148,7 @@ fn portable_folder(default: &Path, host_profile: &Path, home: &Path) -> Option<P
     below(default, host_profile).map(|tail| home.join(tail).components().collect())
 }
 
-fn redirect(default: &Path) -> Option<PathBuf> {
+pub(crate) fn redirect(default: &Path) -> Option<PathBuf> {
     portable_folder(
         default,
         HOST_PROFILE.as_deref()?,
@@ -144,11 +160,15 @@ fn redirect(default: &Path) -> Option<PathBuf> {
 ///
 /// # Safety
 /// `id` must point to a live GUID, and `token` must be what the caller of the hooked API passed.
-unsafe fn redirected_known_folder(id: *const GUID, flags: u32, token: HANDLE) -> Option<PathBuf> {
+unsafe fn redirected_known_folder<const LIBRARY: usize>(
+    id: *const GUID,
+    flags: u32,
+    token: HANDLE,
+) -> Option<PathBuf> {
     // SAFETY: the trampoline is SHGetKnownFolderPath; it allocates `path`, freed below.
     unsafe {
         let real_fn: FnSHGetKnownFolderPath =
-            std::mem::transmute(load_trampoline(&REAL_SH_GET_KNOWN_FOLDER_PATH));
+            std::mem::transmute(load_trampoline(&REAL_SH_GET_KNOWN_FOLDER_PATH[LIBRARY]));
         let query = (flags & !(KF_FLAG_CREATE as u32)) | (KF_FLAG_DEFAULT_PATH | KF_FLAG_DONT_VERIFY) as u32;
         let mut path: PWSTR = std::ptr::null_mut();
         let found = real_fn(id, query, token, &mut path) == S_OK && !path.is_null();
@@ -163,11 +183,12 @@ unsafe fn redirected_known_folder(id: *const GUID, flags: u32, token: HANDLE) ->
 ///
 /// # Safety
 /// `token` must be what the caller of the hooked API passed.
-unsafe fn redirected_csidl(csidl: i32, token: HANDLE) -> Option<PathBuf> {
+unsafe fn redirected_csidl<const LIBRARY: usize>(csidl: i32, token: HANDLE) -> Option<PathBuf> {
     let mut buffer = [0u16; CSIDL_BUFFER_CHARS];
     // SAFETY: the trampoline is SHGetFolderPathW, which writes at most MAX_PATH characters.
     unsafe {
-        let real_fn: FnSHGetFolderPathW = std::mem::transmute(load_trampoline(&REAL_SH_GET_FOLDER_PATH_W));
+        let real_fn: FnSHGetFolderPathW =
+            std::mem::transmute(load_trampoline(&REAL_SH_GET_FOLDER_PATH_W[LIBRARY]));
         let query = (csidl & CSIDL_NUMBER_MASK) | CSIDL_FLAG_DONT_VERIFY as i32;
         let result = real_fn(
             std::ptr::null_mut(),
@@ -235,14 +256,14 @@ fn succeeded(outcome: Result<(), HRESULT>) -> BOOL {
     }
 }
 
-unsafe extern "system" fn hook_sh_get_known_folder_path(
+unsafe extern "system" fn hook_sh_get_known_folder_path<const LIBRARY: usize>(
     rfid: *const GUID,
     flags: u32,
     token: HANDLE,
     path_out: *mut PWSTR,
 ) -> HRESULT {
     let real_fn: FnSHGetKnownFolderPath =
-        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_KNOWN_FOLDER_PATH)) };
+        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_KNOWN_FOLDER_PATH[LIBRARY])) };
     guard_detour!(
         &IN_SHELL_HOOK,
         unsafe { real_fn(rfid, flags, token, path_out) },
@@ -251,7 +272,7 @@ unsafe extern "system" fn hook_sh_get_known_folder_path(
                 return unsafe { real_fn(rfid, flags, token, path_out) };
             }
             // SAFETY: `rfid` is non-null and owned by the caller for the duration of this call.
-            let Some(folder) = (unsafe { redirected_known_folder(rfid, flags, token) }) else {
+            let Some(folder) = (unsafe { redirected_known_folder::<LIBRARY>(rfid, flags, token) }) else {
                 return unsafe { real_fn(rfid, flags, token, path_out) };
             };
 
@@ -273,7 +294,7 @@ unsafe extern "system" fn hook_sh_get_known_folder_path(
     )
 }
 
-unsafe extern "system" fn hook_sh_get_folder_path_w(
+unsafe extern "system" fn hook_sh_get_folder_path_w<const LIBRARY: usize>(
     hwnd: HWND,
     csidl: i32,
     token: HANDLE,
@@ -281,12 +302,12 @@ unsafe extern "system" fn hook_sh_get_folder_path_w(
     path_out: PWSTR,
 ) -> HRESULT {
     let real_fn: FnSHGetFolderPathW =
-        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_FOLDER_PATH_W)) };
+        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_FOLDER_PATH_W[LIBRARY])) };
     guard_detour!(
         &IN_SHELL_HOOK,
         unsafe { real_fn(hwnd, csidl, token, flags, path_out) },
         {
-            match unsafe { redirected_csidl(csidl, token) } {
+            match unsafe { redirected_csidl::<LIBRARY>(csidl, token) } {
                 Some(folder) if !path_out.is_null() => status(
                     ensure_folder("SHGetFolderPathW", &folder)
                         // SAFETY: the API documents a MAX_PATH caller buffer.
@@ -298,7 +319,7 @@ unsafe extern "system" fn hook_sh_get_folder_path_w(
     )
 }
 
-unsafe extern "system" fn hook_sh_get_folder_path_a(
+unsafe extern "system" fn hook_sh_get_folder_path_a<const LIBRARY: usize>(
     hwnd: HWND,
     csidl: i32,
     token: HANDLE,
@@ -306,12 +327,12 @@ unsafe extern "system" fn hook_sh_get_folder_path_a(
     path_out: *mut u8,
 ) -> HRESULT {
     let real_fn: FnSHGetFolderPathA =
-        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_FOLDER_PATH_A)) };
+        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_FOLDER_PATH_A[LIBRARY])) };
     guard_detour!(
         &IN_SHELL_HOOK,
         unsafe { real_fn(hwnd, csidl, token, flags, path_out) },
         {
-            match unsafe { redirected_csidl(csidl, token) } {
+            match unsafe { redirected_csidl::<LIBRARY>(csidl, token) } {
                 Some(folder) if !path_out.is_null() => status(
                     ensure_folder("SHGetFolderPathA", &folder)
                         // SAFETY: the API documents a MAX_PATH caller buffer.
@@ -325,19 +346,19 @@ unsafe extern "system" fn hook_sh_get_folder_path_a(
     )
 }
 
-unsafe extern "system" fn hook_sh_get_special_folder_path_w(
+unsafe extern "system" fn hook_sh_get_special_folder_path_w<const LIBRARY: usize>(
     hwnd: HWND,
     path_out: PWSTR,
     csidl: i32,
     create: BOOL,
 ) -> BOOL {
     let real_fn: FnSHGetSpecialFolderPathW =
-        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_SPECIAL_FOLDER_PATH_W)) };
+        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_SPECIAL_FOLDER_PATH_W[LIBRARY])) };
     guard_detour!(
         &IN_SHELL_HOOK,
         unsafe { real_fn(hwnd, path_out, csidl, create) },
         {
-            match unsafe { redirected_csidl(csidl, std::ptr::null_mut()) } {
+            match unsafe { redirected_csidl::<LIBRARY>(csidl, std::ptr::null_mut()) } {
                 Some(folder) if !path_out.is_null() => succeeded(
                     ensure_folder("SHGetSpecialFolderPathW", &folder)
                         // SAFETY: the API documents a MAX_PATH caller buffer.
@@ -349,19 +370,19 @@ unsafe extern "system" fn hook_sh_get_special_folder_path_w(
     )
 }
 
-unsafe extern "system" fn hook_sh_get_special_folder_path_a(
+unsafe extern "system" fn hook_sh_get_special_folder_path_a<const LIBRARY: usize>(
     hwnd: HWND,
     path_out: *mut u8,
     csidl: i32,
     create: BOOL,
 ) -> BOOL {
     let real_fn: FnSHGetSpecialFolderPathA =
-        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_SPECIAL_FOLDER_PATH_A)) };
+        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_SPECIAL_FOLDER_PATH_A[LIBRARY])) };
     guard_detour!(
         &IN_SHELL_HOOK,
         unsafe { real_fn(hwnd, path_out, csidl, create) },
         {
-            match unsafe { redirected_csidl(csidl, std::ptr::null_mut()) } {
+            match unsafe { redirected_csidl::<LIBRARY>(csidl, std::ptr::null_mut()) } {
                 Some(folder) if !path_out.is_null() => succeeded(
                     ensure_folder("SHGetSpecialFolderPathA", &folder)
                         // SAFETY: the API documents a MAX_PATH caller buffer.
@@ -414,14 +435,14 @@ unsafe fn relocate_item_list(
     }
 }
 
-unsafe extern "system" fn hook_sh_get_known_folder_id_list(
+unsafe extern "system" fn hook_sh_get_known_folder_id_list<const LIBRARY: usize>(
     rfid: *const GUID,
     flags: u32,
     token: HANDLE,
     list_out: *mut *mut ITEMIDLIST,
 ) -> HRESULT {
     let real_fn: FnSHGetKnownFolderIDList =
-        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_KNOWN_FOLDER_ID_LIST)) };
+        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_KNOWN_FOLDER_ID_LIST[LIBRARY])) };
     guard_detour!(
         &IN_SHELL_HOOK,
         unsafe { real_fn(rfid, flags, token, list_out) },
@@ -432,7 +453,7 @@ unsafe extern "system" fn hook_sh_get_known_folder_id_list(
                 if rfid.is_null() || list_out.is_null() {
                     return result;
                 }
-                match redirected_known_folder(rfid, flags, token) {
+                match redirected_known_folder::<LIBRARY>(rfid, flags, token) {
                     Some(folder) => relocate_item_list("SHGetKnownFolderIDList", &folder, result, list_out),
                     None => result,
                 }
@@ -441,7 +462,7 @@ unsafe extern "system" fn hook_sh_get_known_folder_id_list(
     )
 }
 
-unsafe extern "system" fn hook_sh_get_folder_location(
+unsafe extern "system" fn hook_sh_get_folder_location<const LIBRARY: usize>(
     hwnd: HWND,
     csidl: i32,
     token: HANDLE,
@@ -449,7 +470,7 @@ unsafe extern "system" fn hook_sh_get_folder_location(
     list_out: *mut *mut ITEMIDLIST,
 ) -> HRESULT {
     let real_fn: FnSHGetFolderLocation =
-        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_FOLDER_LOCATION)) };
+        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_FOLDER_LOCATION[LIBRARY])) };
     guard_detour!(
         &IN_SHELL_HOOK,
         unsafe { real_fn(hwnd, csidl, token, flags, list_out) },
@@ -457,7 +478,7 @@ unsafe extern "system" fn hook_sh_get_folder_location(
             // SAFETY: the caller's own arguments; the redirect runs only for a non-null pointer.
             unsafe {
                 let result = real_fn(hwnd, csidl, token, flags, list_out);
-                match redirected_csidl(csidl, token) {
+                match redirected_csidl::<LIBRARY>(csidl, token) {
                     Some(folder) if !list_out.is_null() => {
                         relocate_item_list("SHGetFolderLocation", &folder, result, list_out)
                     }
@@ -468,18 +489,18 @@ unsafe extern "system" fn hook_sh_get_folder_location(
     )
 }
 
-unsafe extern "system" fn hook_sh_get_special_folder_location(
+unsafe extern "system" fn hook_sh_get_special_folder_location<const LIBRARY: usize>(
     hwnd: HWND,
     csidl: i32,
     list_out: *mut *mut ITEMIDLIST,
 ) -> HRESULT {
     let real_fn: FnSHGetSpecialFolderLocation =
-        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_SPECIAL_FOLDER_LOCATION)) };
+        unsafe { std::mem::transmute(load_trampoline(&REAL_SH_GET_SPECIAL_FOLDER_LOCATION[LIBRARY])) };
     guard_detour!(&IN_SHELL_HOOK, unsafe { real_fn(hwnd, csidl, list_out) }, {
         // SAFETY: the caller's own arguments; the redirect runs only for a non-null pointer.
         unsafe {
             let result = real_fn(hwnd, csidl, list_out);
-            match redirected_csidl(csidl, std::ptr::null_mut()) {
+            match redirected_csidl::<LIBRARY>(csidl, std::ptr::null_mut()) {
                 Some(folder) if !list_out.is_null() => {
                     relocate_item_list("SHGetSpecialFolderLocation", &folder, result, list_out)
                 }
@@ -540,54 +561,60 @@ pub fn init_hooks() {
         hook_get_user_profile_directory_w as *mut c_void,
     );
 
-    if shell32.is_null() {
-        tracing::warn!("shell32.dll unavailable; shell-path hooks skipped");
+    let windows_storage = crate::host_modules::loaded(windows_sys::core::w!("windows.storage.dll"));
+    hook_folder_functions::<SHELL32>("shell32.dll", shell32);
+    hook_folder_functions::<WINDOWS_STORAGE>("windows.storage.dll", windows_storage);
+}
+
+fn hook_folder_functions<const LIBRARY: usize>(name: &str, module: HMODULE) {
+    if module.is_null() {
+        tracing::error!("{name} is not loaded although it is a static import; its folder hooks are skipped");
         return;
     }
     let hooks: [(&str, &AtomicPtr<c_void>, *mut c_void); 8] = [
         (
             "SHGetKnownFolderPath",
-            &REAL_SH_GET_KNOWN_FOLDER_PATH,
-            hook_sh_get_known_folder_path as *mut c_void,
+            &REAL_SH_GET_KNOWN_FOLDER_PATH[LIBRARY],
+            hook_sh_get_known_folder_path::<LIBRARY> as *mut c_void,
         ),
         (
             "SHGetKnownFolderIDList",
-            &REAL_SH_GET_KNOWN_FOLDER_ID_LIST,
-            hook_sh_get_known_folder_id_list as *mut c_void,
+            &REAL_SH_GET_KNOWN_FOLDER_ID_LIST[LIBRARY],
+            hook_sh_get_known_folder_id_list::<LIBRARY> as *mut c_void,
         ),
         (
             "SHGetFolderPathW",
-            &REAL_SH_GET_FOLDER_PATH_W,
-            hook_sh_get_folder_path_w as *mut c_void,
+            &REAL_SH_GET_FOLDER_PATH_W[LIBRARY],
+            hook_sh_get_folder_path_w::<LIBRARY> as *mut c_void,
         ),
         (
             "SHGetFolderPathA",
-            &REAL_SH_GET_FOLDER_PATH_A,
-            hook_sh_get_folder_path_a as *mut c_void,
+            &REAL_SH_GET_FOLDER_PATH_A[LIBRARY],
+            hook_sh_get_folder_path_a::<LIBRARY> as *mut c_void,
         ),
         (
             "SHGetFolderLocation",
-            &REAL_SH_GET_FOLDER_LOCATION,
-            hook_sh_get_folder_location as *mut c_void,
+            &REAL_SH_GET_FOLDER_LOCATION[LIBRARY],
+            hook_sh_get_folder_location::<LIBRARY> as *mut c_void,
         ),
         (
             "SHGetSpecialFolderPathW",
-            &REAL_SH_GET_SPECIAL_FOLDER_PATH_W,
-            hook_sh_get_special_folder_path_w as *mut c_void,
+            &REAL_SH_GET_SPECIAL_FOLDER_PATH_W[LIBRARY],
+            hook_sh_get_special_folder_path_w::<LIBRARY> as *mut c_void,
         ),
         (
             "SHGetSpecialFolderPathA",
-            &REAL_SH_GET_SPECIAL_FOLDER_PATH_A,
-            hook_sh_get_special_folder_path_a as *mut c_void,
+            &REAL_SH_GET_SPECIAL_FOLDER_PATH_A[LIBRARY],
+            hook_sh_get_special_folder_path_a::<LIBRARY> as *mut c_void,
         ),
         (
             "SHGetSpecialFolderLocation",
-            &REAL_SH_GET_SPECIAL_FOLDER_LOCATION,
-            hook_sh_get_special_folder_location as *mut c_void,
+            &REAL_SH_GET_SPECIAL_FOLDER_LOCATION[LIBRARY],
+            hook_sh_get_special_folder_location::<LIBRARY> as *mut c_void,
         ),
     ];
     for (api, slot, hook) in hooks {
-        hook_export(shell32, api, slot, hook);
+        hook_export(module, api, slot, hook);
     }
 }
 

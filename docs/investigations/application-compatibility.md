@@ -2,7 +2,7 @@
 
 Which popular applications install and run isolated under `ppm`, and what do they leave on the host?
 
-**Answer**: every catalog application installs and runs with the engine on x64 and, where it has a build, on ARM64. Two things still reach the host: Windows' spell checker (R43), and WebView2 applications, mainly when started as administrator (R44).
+**Answer**: every catalog application installs and runs with the engine on x64 and, where it has a build, on ARM64. Of the six applications whose host writes were audited, five write nothing there; Visual Studio Code writes a sign-in cache of Windows (R47).
 
 **Scope**: a desktop PC with Windows 11 24H2 (26100), x64, and GitHub's clean x64 and ARM64 machines, 2026-12-26. Each application was installed from its real
 release and started with `ppm run`; nobody signed in or opened a document. Versions, process counts
@@ -50,20 +50,45 @@ engine. Each window was looked at and is drawn properly, except KeePassXC's, whi
 - ShareX and Antigravity Tools Manager keep running after their window closes, as on the PC.
 - On ARM64, Antigravity opens Windows' own "install WSL" console, because it asks for `wsl.exe`.
 
-## Host writes after the fixes
+## Host writes after the first fixes
 
 The host scan also sees every other program running at the time, so an entry counts only when it can
 be tied to an application.
 
 - **Windows' spell checker**: `%APPDATA%\Microsoft\Spelling\<language>\default.acl` and `.exc` appear
   on the host for Visual Studio Code, Obsidian and Antigravity, on both architectures, and for no other
-  application. The spell checker is a Windows
-  service process that the application calls, so the engine is not in it (R43).
+  application. The audit below shows that the application's own process writes them (R43).
 - **Explorer's own records** of windows and programs shown (`UserAssist`, `FeatureUsage`, `MuiCache`)
   are written by Windows for every program.
-- **WebView2**: `HKCU\Software\Microsoft\EdgeWebView` appears on a clean machine that runs Antigravity
-  Tools Manager, with or without administrator rights (R44).
+- **WebView2**: `HKCU\Software\Microsoft\EdgeWebView` appeared on a clean machine that ran Antigravity
+  Tools Manager, with or without administrator rights. The audit below found why (R44).
 - No other file or key traceable to a catalog application was found.
+
+## Who writes to the host
+
+A scan shows that something changed, not which program did it. `tools/probes/host_write_audit.ps1`
+switches on Windows' security audit for the user's `AppData` and `HKCU\Software`, runs one application
+for 20 seconds and lists each write with the process that made it, and how each process was started.
+Six x64 applications ran on clean machines of their own, once as administrator and once as a standard
+user. [host-write-audit.json](host-write-audit.json) holds the results.
+
+| Application | Distinct host writes before | With the fixes of R40 to R46 |
+| :--- | :--- | :--- |
+| Antigravity Tools Manager, administrator | 51 | 0 |
+| Antigravity Tools Manager, standard user | 2 | 0 |
+| Antigravity, Obsidian | 2 | 0 |
+| Paint.NET, ShareX | 0 | 0 |
+| Visual Studio Code, administrator | 39 | 2 |
+| Visual Studio Code, standard user | 4 | 2 |
+
+- The browser of WebView2 is started with `CreateProcessWithTokenW` when the application is an
+  administrator. With that function covered, every WebView2 process carries the engine except the
+  renderers, whose own policy forbids it.
+- The two writes left are files of Windows' sign-in cache, made by Visual Studio Code's own process (R47).
+- PowerShell, which had eight registry writes refused at every start, has none.
+- Windows reuses the numbers of ended processes, so unrelated programs can be listed as part of an
+  application: a scheduled task of Firefox in the runs of Visual Studio Code. The "before" runs may
+  also credit writes to the wrong program for this reason; the "after" runs compare the program's name.
 
 ## Limits
 
@@ -93,3 +118,12 @@ Repeat the runs when the engine's hooks change or an application joins the catal
 | 13 | Antigravity Tools Manager on the PC, as a standard user | WebView2 carries the engine; nothing written to its key |
 | 14 | The same on a clean machine, plain and with `--do-not-de-elevate` | engine lost both times |
 | 15 | The same on a clean machine, administrator against standard user | engine lost as administrator, kept as standard user; the key appears both times |
+| 16 | First two audit runs | the script failed on a missing parent process, then matched nothing because the audit names the second drive by its device path; it now stops when nothing matches |
+| 17 | Audit of six applications, engine before the fixes, both rights | WebView2's browser found to be an uncovered `CreateProcessWithTokenW` child |
+| 18 | The same with the launch and registry fixes | no host write from Antigravity Tools Manager; every application on ARM64 except GitHub CLI crashed |
+| 19 | Crash dumps on ARM64 through Windows Error Reporting | none written: it is switched off on GitHub's machines |
+| 20 | PuTTY and PowerShell on ARM64 under the debugger | the engine read thread-local storage on a loader thread, which has none |
+| 21 | Audit with the folder functions of `windows.storage.dll` hooked | the spell checker still wrote to the host |
+| 22 | The spell checker alone under the debugger | it asks `profapi.dll` for the folder |
+| 23 | The same with `User Shell Folders` pointing to another folder | its files moved there |
+| 24 | Audit and all 25 application runs with the final engine | all pass; only the sign-in cache is written |

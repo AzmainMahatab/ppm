@@ -6,5 +6,6 @@ pub(crate) mod journal;
 mod key_name;
 mod native;
 pub mod store;
+mod user_folders;
 
 pub use hooks::init_hooks;

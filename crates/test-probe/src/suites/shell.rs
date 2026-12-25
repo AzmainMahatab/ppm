@@ -4,9 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::ptr;
 
-use windows_sys::Win32::Foundation::{HWND, S_OK};
+use windows_sys::Win32::Foundation::{HANDLE, HWND, S_OK};
 use windows_sys::Win32::Storage::FileSystem::GetTempPathW;
 use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows_sys::Win32::UI::Shell::{
     CSIDL_APPDATA, CSIDL_COMMON_APPDATA, CSIDL_DESKTOPDIRECTORY, CSIDL_LOCAL_APPDATA, CSIDL_PERSONAL,
@@ -19,6 +20,8 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::core::GUID;
 
 use crate::support::{from_wide_ptr, to_ansi};
+
+mod folder_keys;
 
 const MAX_PATH_CHARS: usize = 260;
 const NO_WINDOW: HWND = ptr::null_mut();
@@ -49,10 +52,22 @@ pub(crate) fn run() -> Result<(), String> {
     println!("[SUITE 2/5] Shell Paths Boundary...");
     let root = std::env::var("PPM_ROOT").map_err(|error| format!("PPM_ROOT: {error}"))?;
     let home = Path::new(&root).join("Home");
+    let of_windows_storage = windows_storage_query()?;
 
     for (name, id, place) in KNOWN_FOLDERS {
         let expected = folder_under(&home, place);
-        expect_folder("SHGetKnownFolderPath", name, known_folder_path(&id)?, &expected)?;
+        expect_folder(
+            "SHGetKnownFolderPath",
+            name,
+            known_folder_path(SHGetKnownFolderPath, &id)?,
+            &expected,
+        )?;
+        expect_folder(
+            "SHGetKnownFolderPath of windows.storage.dll",
+            name,
+            known_folder_path(of_windows_storage, &id)?,
+            &expected,
+        )?;
         // The desktop's item list is the root of the shell namespace, which has no path.
         if name != "Desktop" {
             let listed =
@@ -64,10 +79,27 @@ pub(crate) fn run() -> Result<(), String> {
         verify_csidl(name, csidl as i32, &folder_under(&home, place))?;
     }
     verify_temporary_folder(&home)?;
+    folder_keys::run(&home)?;
     verify_machine_folders_stay()?;
 
     println!("  -> Shell Paths Boundary PASSED!");
     Ok(())
+}
+
+type KnownFolderQuery = unsafe extern "system" fn(*const GUID, u32, HANDLE, *mut *mut u16) -> i32;
+
+/// The second copy of the function, which Windows' own components call.
+fn windows_storage_query() -> Result<KnownFolderQuery, String> {
+    // SAFETY: both names are NUL-terminated; the export has the signature of its shell32 namesake.
+    unsafe {
+        let library = LoadLibraryW(windows_sys::core::w!("windows.storage.dll"));
+        let export = GetProcAddress(library, windows_sys::core::s!("SHGetKnownFolderPath"))
+            .ok_or_else(|| format!("windows.storage.dll: {}", std::io::Error::last_os_error()))?;
+        Ok(std::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            KnownFolderQuery,
+        >(export))
+    }
 }
 
 fn folder_under(home: &Path, place: &str) -> PathBuf {
@@ -101,11 +133,11 @@ fn expect_folder(api: &str, name: &str, actual: String, expected: &Path) -> Resu
     Ok(())
 }
 
-fn known_folder_path(id: &GUID) -> Result<String, String> {
+fn known_folder_path(query: KnownFolderQuery, id: &GUID) -> Result<String, String> {
     let mut path_out: *mut u16 = ptr::null_mut();
     // SAFETY: `path_out` receives a CoTaskMem string that is read and then freed here.
     unsafe {
-        let hr = SHGetKnownFolderPath(id, 0, ptr::null_mut(), &mut path_out);
+        let hr = query(id, 0, ptr::null_mut(), &mut path_out);
         if hr != S_OK || path_out.is_null() {
             return Err(format!("SHGetKnownFolderPath failed with HRESULT 0x{hr:08X}"));
         }
@@ -211,7 +243,7 @@ fn verify_machine_folders_stay() -> Result<(), String> {
     expect_folder(
         "SHGetKnownFolderPath",
         "ProgramData",
-        known_folder_path(&FOLDERID_ProgramData)?,
+        known_folder_path(SHGetKnownFolderPath, &FOLDERID_ProgramData)?,
         machine,
     )?;
     verify_csidl("COMMON_APPDATA", CSIDL_COMMON_APPDATA as i32, machine)
