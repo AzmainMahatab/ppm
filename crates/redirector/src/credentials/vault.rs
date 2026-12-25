@@ -12,11 +12,14 @@
 //! secrets never reach the host credential manager, and the real user's secrets never reach the
 //! application. Treat the deployment volume itself as the secret.
 
-use parking_lot::RwLock;
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::io;
 use std::path::PathBuf;
 use std::sync::LazyLock;
+
+use crate::file_lock::FileLock;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct VaultCredential {
@@ -105,9 +108,13 @@ impl<'de> Deserialize<'de> for VaultData {
     }
 }
 
+/// # Why nothing is kept in memory
+/// Every injected process shares the file. A copy held here would miss a credential that another
+/// process stored - a sign-in helper does exactly that for its parent - and writing the copy back
+/// would erase it. Credential calls are rare and the file is small, so each reads it.
 pub struct CredentialVault {
     path: PathBuf,
-    data: RwLock<VaultData>,
+    lock: Mutex<FileLock>,
 }
 
 static VAULT: LazyLock<CredentialVault> = LazyLock::new(|| {
@@ -138,63 +145,83 @@ fn filter_admits(filter: Option<&str>, target_name: &str) -> bool {
 
 impl CredentialVault {
     pub fn new(path: PathBuf) -> Self {
-        let data = crate::persist::load_state(&path, "credentials");
-
         Self {
+            lock: Mutex::new(FileLock::open(&path.with_extension("lock"))),
             path,
-            data: RwLock::new(data),
         }
+    }
+
+    /// The stored credentials as they are now.
+    fn read(&self) -> VaultData {
+        let lock = self.lock.lock();
+        let _shared = lock.shared();
+        crate::persist::load_state(&self.path, "credentials").unwrap_or_else(|e| {
+            tracing::error!(
+                "Credential vault '{}' could not be read ({e}); reporting no credentials",
+                self.path.display()
+            );
+            VaultData::default()
+        })
+    }
+
+    /// Applies `change` to the stored credentials, keeping every other process out from the read to
+    /// the write. `change` tells whether there is anything to write, which is also the answer.
+    fn update(&self, change: impl FnOnce(&mut CredentialsByTargetAndType) -> bool) -> io::Result<bool> {
+        let lock = self.lock.lock();
+        let _exclusive = lock.exclusive()?;
+        let mut data: VaultData = crate::persist::load_state(&self.path, "credentials")?;
+        let changed = change(&mut data.credentials);
+        if changed {
+            crate::persist::persist_state(&self.path, &data, "credentials")?;
+        }
+        Ok(changed)
     }
 
     pub fn get(&self, target_name: &str, cred_type: u32) -> Option<VaultCredential> {
-        let data = self.data.read();
-        data.credentials
-            .get(&normalize_target(target_name))?
-            .get(&type_key(cred_type))
-            .cloned()
+        self.read()
+            .credentials
+            .get_mut(&normalize_target(target_name))?
+            .remove(&type_key(cred_type))
     }
 
-    pub fn set(&self, target_name: String, cred_type: u32, user_name: String, blob: &[u8], persist: u32) {
-        let key = normalize_target(&target_name);
-        let blob_hex = hex::encode(blob);
-
-        {
-            let mut data = self.data.write();
-            data.credentials.entry(key).or_default().insert(
-                type_key(cred_type),
-                VaultCredential {
-                    target_name,
-                    cred_type,
-                    user_name,
-                    credential_blob_hex: blob_hex,
-                    persist,
-                },
-            );
-        }
-
-        self.persist();
+    pub fn set(
+        &self,
+        target_name: String,
+        cred_type: u32,
+        user_name: String,
+        blob: &[u8],
+        persist: u32,
+    ) -> io::Result<()> {
+        let credential = VaultCredential {
+            cred_type,
+            user_name,
+            credential_blob_hex: hex::encode(blob),
+            persist,
+            target_name,
+        };
+        self.update(|credentials| {
+            credentials
+                .entry(normalize_target(&credential.target_name))
+                .or_default()
+                .insert(type_key(cred_type), credential);
+            true
+        })
+        .map(|_| ())
     }
 
     /// Removes one credential, reporting whether it was present.
-    pub fn delete(&self, target_name: &str, cred_type: u32) -> bool {
+    pub fn delete(&self, target_name: &str, cred_type: u32) -> io::Result<bool> {
         let key = normalize_target(target_name);
-        let removed = {
-            let mut data = self.data.write();
-            let Some(by_type) = data.credentials.get_mut(&key) else {
+        self.update(|credentials| {
+            let Some(by_type) = credentials.get_mut(&key) else {
                 return false;
             };
             let removed = by_type.remove(&type_key(cred_type)).is_some();
             if by_type.is_empty() {
-                data.credentials.remove(&key);
+                credentials.remove(&key);
             }
             removed
-        };
-
-        if removed {
-            self.persist();
-        }
-
-        removed
+        })
     }
 
     /// Selects every stored credential the `CredEnumerateW` filter admits.
@@ -202,7 +229,7 @@ impl CredentialVault {
     /// The order is stabilized by target and type so repeated enumerations of an unchanged
     /// vault return the same sequence - `HashMap` iteration order would not.
     pub fn matching(&self, filter: Option<&str>) -> Vec<VaultCredential> {
-        let data = self.data.read();
+        let data = self.read();
         let mut selected: Vec<VaultCredential> = data
             .credentials
             .iter()
@@ -221,11 +248,6 @@ impl CredentialVault {
                 .then(a.cred_type.cmp(&b.cred_type))
         });
         selected
-    }
-
-    fn persist(&self) {
-        let data = self.data.read();
-        crate::persist::persist_state(&self.path, &*data, "credentials");
     }
 }
 
@@ -249,21 +271,29 @@ mod tests {
 
         {
             let vault = CredentialVault::new(vault_file.clone());
-            vault.set(
-                "git:https://github.com".to_string(),
-                GENERIC,
-                "john_doe".to_string(),
-                b"super_secret_token",
-                1,
+            vault
+                .set(
+                    "git:https://github.com".to_string(),
+                    GENERIC,
+                    "john_doe".to_string(),
+                    b"super_secret_token",
+                    1,
+                )
+                .expect("the vault must be writable");
+            vault
+                .set(
+                    "second:target".to_string(),
+                    GENERIC,
+                    "other".to_string(),
+                    b"abc",
+                    1,
+                )
+                .expect("the vault must be writable");
+            assert!(
+                vault
+                    .delete("git:https://github.com", GENERIC)
+                    .expect("the vault must be writable")
             );
-            vault.set(
-                "second:target".to_string(),
-                GENERIC,
-                "other".to_string(),
-                b"abc",
-                1,
-            );
-            assert!(vault.delete("git:https://github.com", GENERIC));
         }
         // `vault` is dropped: the on-disk vault is the only state left.
 
@@ -280,6 +310,54 @@ mod tests {
         assert_eq!(hex::decode(&cred.credential_blob_hex).unwrap(), b"abc");
     }
 
+    /// Regression: every process wrote back its own copy of the vault, so the last one to store a
+    /// credential erased those the others had stored since it started.
+    #[test]
+    fn processes_see_and_keep_each_others_credentials() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let open = || CredentialVault::new(dir.path().join("credentials.json"));
+        let (application, helper) = (open(), open());
+        let store = |vault: &CredentialVault, target: &str| {
+            vault
+                .set(target.to_string(), GENERIC, "user".to_string(), b"secret", 1)
+                .expect("the vault must be writable");
+        };
+        store(&application, "first");
+        store(&helper, "second");
+        assert!(application.get("second", GENERIC).is_some());
+
+        store(&application, "third");
+        assert!(
+            helper
+                .delete("first", GENERIC)
+                .expect("the vault must be writable")
+        );
+
+        let targets = open().matching(None).into_iter().map(|c| c.target_name);
+        assert_eq!(targets.collect::<Vec<_>>(), ["second", "third"]);
+    }
+
+    /// Many writers at once, as threads that each open the vault the way a process does.
+    #[test]
+    fn simultaneous_writers_all_keep_their_credential() {
+        const WRITERS: usize = 8;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("credentials.json");
+
+        std::thread::scope(|scope| {
+            for writer in 0..WRITERS {
+                let path = path.clone();
+                scope.spawn(move || {
+                    CredentialVault::new(path)
+                        .set(format!("target{writer}"), GENERIC, "u".to_string(), b"b", 1)
+                        .expect("the vault must be writable");
+                });
+            }
+        });
+
+        assert_eq!(CredentialVault::new(path).matching(None).len(), WRITERS);
+    }
+
     #[test]
     fn corrupt_state_file_starts_empty_and_recovers_on_next_write() {
         let temp_dir = tempfile::tempdir().expect("tempdir");
@@ -293,7 +371,9 @@ mod tests {
         assert!(vault.get("anything", GENERIC).is_none());
 
         // The recovered empty state persists on the next write.
-        vault.set("fresh".to_string(), GENERIC, "user".to_string(), b"blob", 1);
+        vault
+            .set("fresh".to_string(), GENERIC, "user".to_string(), b"blob", 1)
+            .expect("the vault must be writable");
         let reopened = CredentialVault::new(vault_file);
         assert!(reopened.get("fresh", GENERIC).is_some());
     }
@@ -303,13 +383,15 @@ mod tests {
     #[test]
     fn a_credential_answers_only_its_own_type() {
         let (_dir, vault) = vault();
-        vault.set(
-            "shared:target".to_string(),
-            GENERIC,
-            "generic-user".to_string(),
-            b"generic",
-            1,
-        );
+        vault
+            .set(
+                "shared:target".to_string(),
+                GENERIC,
+                "generic-user".to_string(),
+                b"generic",
+                1,
+            )
+            .expect("the vault must be writable");
 
         assert!(vault.get("shared:target", GENERIC).is_some());
         assert!(
@@ -321,20 +403,24 @@ mod tests {
     #[test]
     fn two_types_share_a_target_without_clobbering_each_other() {
         let (_dir, vault) = vault();
-        vault.set(
-            "shared:target".to_string(),
-            GENERIC,
-            "generic-user".to_string(),
-            b"generic",
-            1,
-        );
-        vault.set(
-            "shared:target".to_string(),
-            DOMAIN_PASSWORD,
-            "domain-user".to_string(),
-            b"domain",
-            1,
-        );
+        vault
+            .set(
+                "shared:target".to_string(),
+                GENERIC,
+                "generic-user".to_string(),
+                b"generic",
+                1,
+            )
+            .expect("the vault must be writable");
+        vault
+            .set(
+                "shared:target".to_string(),
+                DOMAIN_PASSWORD,
+                "domain-user".to_string(),
+                b"domain",
+                1,
+            )
+            .expect("the vault must be writable");
 
         assert_eq!(
             vault.get("shared:target", GENERIC).unwrap().user_name,
@@ -346,7 +432,11 @@ mod tests {
         );
 
         // Deleting one type leaves the other in place.
-        assert!(vault.delete("shared:target", GENERIC));
+        assert!(
+            vault
+                .delete("shared:target", GENERIC)
+                .expect("the vault must be writable")
+        );
         assert!(vault.get("shared:target", GENERIC).is_none());
         assert!(vault.get("shared:target", DOMAIN_PASSWORD).is_some());
     }
@@ -383,7 +473,9 @@ mod tests {
     fn enumeration_filters_by_target_and_supports_the_trailing_wildcard() {
         let (_dir, vault) = vault();
         for target in ["git:https://github.com", "git:https://gitlab.com", "other:thing"] {
-            vault.set(target.to_string(), GENERIC, "u".to_string(), b"b", 1);
+            vault
+                .set(target.to_string(), GENERIC, "u".to_string(), b"b", 1)
+                .expect("the vault must be writable");
         }
 
         let all = vault.matching(None);
@@ -403,7 +495,9 @@ mod tests {
     fn enumeration_order_is_stable_across_calls() {
         let (_dir, vault) = vault();
         for target in ["c:one", "a:two", "b:three"] {
-            vault.set(target.to_string(), GENERIC, "u".to_string(), b"b", 1);
+            vault
+                .set(target.to_string(), GENERIC, "u".to_string(), b"b", 1)
+                .expect("the vault must be writable");
         }
 
         let first: Vec<String> = vault.matching(None).into_iter().map(|c| c.target_name).collect();

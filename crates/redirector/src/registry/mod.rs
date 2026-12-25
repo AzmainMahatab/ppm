@@ -1,3 +1,4 @@
+mod change_counter;
 pub(crate) mod enumeration;
 pub mod handle_table;
 pub mod hooks;

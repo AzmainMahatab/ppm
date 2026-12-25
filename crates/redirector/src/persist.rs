@@ -4,57 +4,42 @@
 //! These files are the durable state of two isolation boundaries: a serialization or
 //! write failure that silently skipped persistence would leave the in-memory view and
 //! the on-disk hive diverging without a trace, and a corrupt file silently wiping all
-//! virtual state on load is indistinguishable from a fresh sandbox. Neither failure
-//! can propagate out of `DllMain`, so both surface as loud structured errors instead.
+//! virtual state on load is indistinguishable from a fresh sandbox. A corrupt file is
+//! therefore logged; a file that cannot be read or written is an error of the call.
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::fs;
+use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub(crate) fn load_state<T: Default + DeserializeOwned>(path: &Path, label: &str) -> T {
-    if !path.is_file() {
-        return T::default();
-    }
-
-    match fs::read_to_string(path) {
-        Ok(content) => match serde_json::from_str(&content) {
-            Ok(state) => state,
-            Err(e) => {
-                tracing::error!(
-                    "{label} state file '{}' is corrupt ({e}); starting from empty state",
-                    path.display()
-                );
-                T::default()
-            }
-        },
-        Err(e) => {
-            tracing::error!("Failed to read {label} state file '{}': {e}", path.display());
-            T::default()
-        }
-    }
+/// Reads the state at `path`; a file that does not exist yet is the empty state.
+///
+/// # Errors
+/// The file exists and cannot be read. Its content is unknown, so it must not be written over.
+pub(crate) fn load_state<T: Default + DeserializeOwned>(path: &Path, label: &str) -> io::Result<T> {
+    let content = match fs::read(path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
+        Err(e) => return Err(e),
+    };
+    Ok(serde_json::from_slice(&content).unwrap_or_else(|e| {
+        tracing::error!(
+            "{label} state file '{}' is corrupt ({e}); starting from empty state",
+            path.display()
+        );
+        T::default()
+    }))
 }
 
 static PERSIST_SEQ: AtomicU64 = AtomicU64::new(0);
 
-pub(crate) fn persist_state<T: Serialize>(path: &Path, state: &T, label: &str) {
-    let json_str = match serde_json::to_string_pretty(state) {
-        Ok(json) => json,
-        Err(e) => {
-            tracing::error!("Failed to serialize {label} state for '{}': {e}", path.display());
-            return;
-        }
-    };
-
-    if let Some(parent) = path.parent()
-        && let Err(e) = fs::create_dir_all(parent)
-    {
-        tracing::error!(
-            "Failed to create directory for {label} state '{}': {e}",
-            path.display()
-        );
-        return;
+/// Replaces the state at `path` in one step.
+pub(crate) fn persist_state<T: Serialize>(path: &Path, state: &T, label: &str) -> io::Result<()> {
+    let json_str = serde_json::to_string_pretty(state)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
     }
 
     // Why a unique temp + rename: several hook threads and several processes of the app
@@ -73,8 +58,7 @@ pub(crate) fn persist_state<T: Serialize>(path: &Path, state: &T, label: &str) {
     ));
 
     let write_result = fs::write(&temp, &json_str).and_then(|()| fs::rename(&temp, path));
-    if let Err(e) = write_result {
-        tracing::error!("Failed to persist {label} state to '{}': {e}", path.display());
+    if write_result.is_err() {
         // Best-effort cleanup of the orphaned temp; a leftover is harmless but noisy.
         if let Err(cleanup_err) = fs::remove_file(&temp)
             && cleanup_err.kind() != std::io::ErrorKind::NotFound
@@ -85,6 +69,7 @@ pub(crate) fn persist_state<T: Serialize>(path: &Path, state: &T, label: &str) {
             );
         }
     }
+    write_result
 }
 
 #[cfg(test)]
@@ -96,8 +81,8 @@ mod tests {
         let temp_dir = tempfile::tempdir().expect("tempdir");
         let state_path = temp_dir.path().join("state.json");
 
-        persist_state(&state_path, &serde_json::json!({ "v": 1 }), "test");
-        persist_state(&state_path, &serde_json::json!({ "v": 2 }), "test");
+        persist_state(&state_path, &serde_json::json!({ "v": 1 }), "test").expect("first write");
+        persist_state(&state_path, &serde_json::json!({ "v": 2 }), "test").expect("second write");
 
         let content = std::fs::read_to_string(&state_path).expect("state file must exist");
         let parsed = serde_json::from_str::<serde_json::Value>(&content).expect("state must be valid JSON");

@@ -41,7 +41,7 @@ defines applications:
 | :--- | :--- | :--- |
 | 1 | Registry (CoW) | Host reads fall through unchanged; writes and deletes are virtualized with tombstones into `.ppm/system/registry.jsonl`. A deleted key masks host-only children through ancestor resolution. Enumeration presents one merged listing - host entries minus overlay masks plus overlay additions - and `RegQueryInfoKeyW` reports counts drawn from that same listing. A mutation on a key handle the engine cannot name is refused with `ERROR_INVALID_HANDLE` rather than written through to the host. See 3.3 for durability. |
 | 2 | Process Spawning | Every spawned child is re-injected with the engine and inherits all boundaries, through `CreateProcessW`, `CreateProcessA` **and** `CreateProcessAsUserW` - each reaches `CreateProcessInternal*` independently, so all three are intercepted. Injection is fail-fast: if the engine cannot verify a child as injectable (mitigation-policy query failure), cannot inject it, cannot start it, or the engine itself is missing, the spawn fails with the real OS error - a child never runs unvirtualized except when its own mitigation policy (CIG/ACG) forbids injection, in which case it runs in its own sandbox by documented design. `ppm run` applies the same rule to the root launch: a missing engine is an error, never a silent unvirtualized launch. Every process - root or child - is injected with the engine build for the machine it runs as (x86, x64, ARM64), across bitness through a Detours helper; the one combination with no route, an x64 child of an x86 process on an ARM64 host, is refused with `ERROR_NOT_SUPPORTED`. The engine path reaches the loader in the system ANSI code page (or as its 8.3 short name); a root path with neither form is refused with that cause (ADR-007). |
-| 3 | Credentials | Credentials are stored in `.ppm/system/credentials.json`, indexed by target name *and* credential type. The host credential store is never written, never deleted from, and never enumerated into the application. See 3.2 for the at-rest representation. |
+| 3 | Credentials | Credentials are stored in `.ppm/system/credentials.json`, indexed by target name *and* credential type. The host credential store is never written, never deleted from, and never enumerated into the application. Every call reads the file, and a change holds a lock from the read to the write, so the processes of an application see and keep each other's credentials; a change that cannot be saved fails. See 3.2 for the at-rest representation. |
 | 4 | Shell Paths | Every folder whose Windows default lies in the user profile resolves to the same place under `Home/`, through the known-folder, CSIDL and item-list APIs, and is created when missing. Where the host user moved a folder to (Ex: `Downloads` on another drive) is ignored. Machine-wide folders such as `ProgramData` keep their host path. |
 | 5 | Process Identity | A root-scoped identity exists from the first instant of process execution; app-initiated identity calls are re-parented into the same namespace. |
 
@@ -88,10 +88,18 @@ Two properties follow, neither of which the previous whole-hive snapshot file co
   running a dozen injected processes previously lost whichever keys the last snapshot did not
   happen to contain.
 
-A process adopts other processes' records whenever it writes one of its own, and reads its own
+A process adopts other processes' records before it writes one of its own, and reads its own
 records back in file order, so writers converge. A record without its line end is still being
 written and is left for the next read.
-Reads are served from the in-process hive - a snapshot as of that process's most recent write.
+
+A journal several times larger than its content is compacted at attach: the hive is written as one
+snapshot to a new file, which then replaces the journal, so an interruption leaves one of the two
+complete. A lock file beside it (`registry.lock`) keeps other processes from writing meanwhile, and
+records they wrote before are part of the snapshot. The first record counts the compactions, which
+is how a process notices that its read position is no longer valid.
+
+Before a read it adopts whatever other processes have written; a counter in shared memory, kept in
+`registry.lock`, tells whether there is anything, so other reads are served from the in-process hive.
 
 The journal is collapsed to a single `snapshot` record at attach, when it has grown to several
 times the size of the snapshot it would collapse to. Exclusivity for that rewrite comes from
@@ -113,7 +121,7 @@ The host's `OneDrive*` variables are dropped: they name the host user's cloud fo
 ```
 .ppm/apps.json           deployed manifest
 .ppm/apps.schema.json   generated schema
-.ppm/system/            registry.jsonl (op journal), credentials.json (virtual hives)
+.ppm/system/            registry.jsonl (op journal), credentials.json (virtual hives), *.lock (their locks)
 .ppm/lib/<machine>/     redirector64.dll + redirector32.dll per 64-bit machine (deployed by init; ADR-007)
 .ppm/cache/             download staging
 .ppm/logs/              ppm.<date>.log, redirector.<date>.log (daily, 7 kept; filter: PPM_LOG, default info)

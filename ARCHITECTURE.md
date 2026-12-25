@@ -169,11 +169,13 @@ crates/redirector/src/
 ├── detour.rs                       # Hook Attach, Re-Entrancy Guard & Export-Resolution Seam
 ├── winstr.rs                       # Win16 String, UTF-16 Encoding & COM-Task Allocators
 ├── persist.rs                      # Loud-Failure JSON State Persistence (load/persist)
+├── file_lock.rs                    # Lock Between Processes for Replaceable State Files
 │
 ├── registry/                       # Registry Virtualization
 │   ├── mod.rs                      # Registry module export & initialization
 │   ├── store.rs                    # In-Memory Hive, Ancestor-Aware Tombstones & Op Model
 │   ├── journal.rs                  # Append-Only Op Journal, Replay & Compaction (.ppm/system/registry.jsonl)
+│   ├── change_counter.rs           # Shared Count of Journal Appends, Asked Before Every Read
 │   ├── enumeration.rs              # Host+Overlay Merged Listing & Per-Handle Snapshot Cache
 │   ├── handle_table.rs             # Virtual Handle Table, Key Scope & Pseudo-Handle Mapping
 │   └── hooks.rs                    # Win32 (KernelBase / advapi32) Detour Hooks

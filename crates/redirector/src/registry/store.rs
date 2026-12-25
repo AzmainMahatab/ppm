@@ -1,10 +1,11 @@
+use crate::registry::change_counter::ChangeCounter;
 use crate::registry::journal::{Journal, RegistryOp};
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SerializedValue {
@@ -120,6 +121,7 @@ pub struct VirtualRegistry {
     //      against this counter keeps one enumeration internally consistent and invalidates it
     //      the moment the overlay actually changes.
     generation: AtomicU64,
+    changes: Option<Arc<ChangeCounter>>,
 }
 
 static REGISTRY_STORE: LazyLock<VirtualRegistry> = LazyLock::new(|| {
@@ -286,15 +288,14 @@ impl VirtualRegistry {
         let mut journal = Journal::open(&path);
         let mut data = VirtualRegistryData::default();
 
-        for op in journal.read_new_ops().ops {
-            op.apply(&mut data);
-        }
+        journal.read_new_ops().apply_to(&mut data);
 
         // Attach is the one moment this process knows it is not mid-mutation, so it is
         // where accumulated history is collapsed.
-        journal.compact_if_worthwhile(&data.keys);
+        journal.compact_if_worthwhile(&mut data);
 
         Self {
+            changes: journal.changes(),
             data: RwLock::new(data),
             journal: Mutex::new(journal),
             generation: AtomicU64::new(0),
@@ -311,14 +312,7 @@ impl VirtualRegistry {
         let mut journal = self.journal.lock();
         let mut data = self.data.write();
 
-        let read = journal.read_new_ops();
-        if read.reset_first {
-            *data = VirtualRegistryData::default();
-        }
-        for external in read.ops {
-            external.apply(&mut data);
-        }
-
+        journal.read_new_ops().apply_to(&mut data);
         op.apply(&mut data);
         journal.append(&op);
 
@@ -327,9 +321,27 @@ impl VirtualRegistry {
         self.generation.fetch_add(1, Ordering::Release);
     }
 
-    /// Counts every mutation this process has applied. An enumeration snapshot taken at one
-    /// generation stays valid until the number changes.
+    /// The hive as all processes have written it so far.
+    ///
+    /// Why: an application reads back what a child it started has written, `reg.exe` for example.
+    fn current(&self) -> RwLockReadGuard<'_, VirtualRegistryData> {
+        self.adopt_news();
+        self.data.read()
+    }
+
+    fn adopt_news(&self) {
+        if self.changes.as_ref().is_some_and(|changes| changes.has_news()) {
+            let mut journal = self.journal.lock();
+            let mut data = self.data.write();
+            journal.read_new_ops().apply_to(&mut data);
+            self.generation.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// Counts every mutation this process has applied, after adopting those of other processes. An
+    /// enumeration snapshot taken at one generation stays valid until the number changes.
     pub fn generation(&self) -> u64 {
+        self.adopt_news();
         self.generation.load(Ordering::Acquire)
     }
 
@@ -345,7 +357,7 @@ impl VirtualRegistry {
             return None;
         }
 
-        let data = self.data.read();
+        let data = self.current();
         if resolve_key_in(&data, &norm_key) == KeyResolution::Masked {
             return None;
         }
@@ -401,7 +413,7 @@ impl VirtualRegistry {
 
     pub fn resolve_key(&self, key_path: &str) -> KeyResolution {
         let norm_key = normalize_key(key_path);
-        let data = self.data.read();
+        let data = self.current();
         resolve_key_in(&data, &norm_key)
     }
 
@@ -409,7 +421,7 @@ impl VirtualRegistry {
         let norm_key = normalize_key(key_path);
         let norm_val = normalize_val_name(val_name);
 
-        let data = self.data.read();
+        let data = self.current();
 
         if let Some(node) = data.keys.get(&norm_key) {
             if node.is_tombstone {
@@ -495,6 +507,8 @@ impl RegistryOp {
     /// replay to exactly the same hive.
     pub(crate) fn apply(&self, data: &mut VirtualRegistryData) {
         match self {
+            // It describes the journal, not the hive.
+            Self::Epoch { .. } => {}
             Self::Snapshot { keys } => {
                 data.keys = keys.clone();
             }
@@ -573,6 +587,31 @@ mod tests {
             ValueResolution::Virtual { val_type, data } => (val_type, data),
             other => panic!("expected a virtual value, got {other:?}"),
         }
+    }
+
+    /// Regression: a process saw other processes' writes only after writing something itself.
+    #[test]
+    fn a_read_sees_what_another_process_has_written() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let open = || VirtualRegistry::new(dir.path().join("registry.json"));
+        let (application, child) = (open(), open());
+        let value = |registry: &VirtualRegistry| registry.resolve_value("HKCU\\Software\\App", "Setting");
+        assert_eq!(value(&application), ValueResolution::PassThrough);
+
+        for data in [b"one", b"two"] {
+            child.set_value("HKCU\\Software\\App", "Setting", 3, data);
+            let written = ValueResolution::Virtual {
+                val_type: 3,
+                data: data.to_vec(),
+            };
+            assert_eq!(value(&application), written);
+        }
+        // A listing cached at an earlier generation must not outlive the child's write.
+        let listed_at = application.generation();
+        child.create_key("HKCU\\Software\\App\\New");
+        assert_ne!(application.generation(), listed_at);
+        application.delete_key("HKCU\\Software\\App");
+        assert_eq!(child.resolve_key("HKCU\\Software\\App"), KeyResolution::Masked);
     }
 
     #[test]

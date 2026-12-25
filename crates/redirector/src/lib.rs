@@ -1,5 +1,6 @@
 pub mod credentials;
 pub mod detour;
+pub(crate) mod file_lock;
 pub(crate) mod host_modules;
 pub mod paths;
 pub(crate) mod persist;

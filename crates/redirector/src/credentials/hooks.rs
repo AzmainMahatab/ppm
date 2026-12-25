@@ -9,7 +9,9 @@ use std::sync::LazyLock;
 use std::sync::atomic::AtomicPtr;
 
 use parking_lot::Mutex;
-use windows_sys::Win32::Foundation::{ERROR_NOT_ENOUGH_MEMORY, ERROR_NOT_FOUND, FILETIME, SetLastError};
+use windows_sys::Win32::Foundation::{
+    ERROR_NOT_ENOUGH_MEMORY, ERROR_NOT_FOUND, ERROR_WRITE_FAULT, FILETIME, SetLastError,
+};
 use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CREDENTIALA, CREDENTIALW};
 use windows_sys::Win32::System::Com::{CoTaskMemAlloc, CoTaskMemFree};
 use windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
@@ -327,9 +329,22 @@ fn vault_read<R: CredentialRecord>(api: &str, target: &str, cred_type: u32) -> V
 }
 
 /// Stores a credential a `CredWrite*` call submitted.
-fn vault_write(api: &str, target: String, user: String, cred_type: u32, blob: &[u8], persist: u32) {
+fn vault_write(api: &str, target: String, user: String, cred_type: u32, blob: &[u8], persist: u32) -> BOOL {
     tracing::debug!("{api} [Vault Intercept]: target '{target}' (user: '{user}') saved to virtual store");
-    get_vault().set(target, cred_type, user, blob, persist);
+    match get_vault().set(target, cred_type, user, blob, persist) {
+        Ok(()) => TRUE,
+        Err(e) => refuse_unsaved(api, &e),
+    }
+}
+
+/// Reports a change the vault could not save. The application must not believe that a secret was
+/// stored, or removed, when it was not.
+fn refuse_unsaved(api: &str, error: &std::io::Error) -> BOOL {
+    tracing::error!("{api}: the credential vault could not be changed: {error}");
+    let code = error.raw_os_error().map_or(ERROR_WRITE_FAULT, i32::cast_unsigned);
+    // SAFETY: sets the calling thread's error value.
+    unsafe { SetLastError(code) };
+    FALSE
 }
 
 /// Deletes only from the vault, never from the host credential store.
@@ -340,9 +355,13 @@ fn vault_write(api: &str, target: String, user: String, cred_type: u32, blob: &[
 /// the real user's saved domain, proxy or certificate credentials. A target the vault does not
 /// hold therefore reports absent instead of reaching the host.
 fn vault_delete(api: &str, target: &str, cred_type: u32) -> BOOL {
-    if get_vault().delete(target, cred_type) {
-        tracing::debug!("{api} [Vault Intercept]: target '{target}' removed from virtual store");
-        return TRUE;
+    match get_vault().delete(target, cred_type) {
+        Ok(true) => {
+            tracing::debug!("{api} [Vault Intercept]: target '{target}' removed from virtual store");
+            return TRUE;
+        }
+        Ok(false) => {}
+        Err(e) => return refuse_unsaved(api, &e),
     }
     tracing::debug!(
         "{api} [Clean-Room]: target '{target}' not in vault -> ERROR_NOT_FOUND (the host credential store is never modified)"
@@ -505,8 +524,7 @@ unsafe extern "system" fn hook_cred_write_w(credential: PCREDENTIALW, flags: u32
             cred.Type,
             blob,
             cred.Persist,
-        );
-        TRUE
+        )
     })
 }
 
@@ -528,8 +546,7 @@ unsafe extern "system" fn hook_cred_write_a(credential: PCREDENTIALA, flags: u32
             cred.Type,
             blob,
             cred.Persist,
-        );
-        TRUE
+        )
     })
 }
 
