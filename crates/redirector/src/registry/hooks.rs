@@ -277,14 +277,6 @@ fn expand_reg_expand_sz(data: &[u8]) -> Option<Vec<u8>> {
 fn apply_get_value_contract(val_type: u32, data: Vec<u8>, dw_flags: u32) -> Result<(u32, Vec<u8>), i32> {
     use windows_sys::Win32::Foundation::ERROR_UNSUPPORTED_TYPE;
 
-    // A caller that passed no RRF_RT_* bit placed no restriction on the type: winreg.h has no
-    // "unrestricted" bit, so an empty mask is the absence of a filter, not a filter that
-    // rejects everything.
-    let type_mask = dw_flags & RRF_RT_ANY;
-    if type_mask != 0 && rrf_bit_for_type(val_type) & type_mask == 0 {
-        return Err(ERROR_UNSUPPORTED_TYPE as i32);
-    }
-
     let expand_requested = val_type == REG_EXPAND_SZ && dw_flags & RRF_NOEXPAND == 0;
     let (served_type, mut served_data) = match expand_requested {
         // RegGetValueW reports an expanded REG_EXPAND_SZ as a plain REG_SZ.
@@ -294,6 +286,15 @@ fn apply_get_value_contract(val_type: u32, data: Vec<u8>, dw_flags: u32) -> Resu
         },
         false => (val_type, data),
     };
+
+    // A caller that passed no RRF_RT_* bit placed no restriction on the type: winreg.h has no
+    // "unrestricted" bit, so an empty mask is the absence of a filter, not a filter that
+    // rejects everything.
+    // The type compared is the one served: a caller asking for REG_SZ gets the expanded text.
+    let type_mask = dw_flags & RRF_RT_ANY;
+    if type_mask != 0 && rrf_bit_for_type(served_type) & type_mask == 0 {
+        return Err(ERROR_UNSUPPORTED_TYPE as i32);
+    }
 
     let is_string = matches!(served_type, REG_SZ | REG_EXPAND_SZ | REG_MULTI_SZ);
     let terminated = served_data.len() >= 2 && served_data[served_data.len() - 2..] == [0, 0];
@@ -2225,6 +2226,27 @@ mod tests {
         assert_eq!(
             apply_get_value_contract(REG_SZ, vec![0, 0], RRF_RT_REG_DWORD),
             Err(ERROR_UNSUPPORTED_TYPE as i32)
+        );
+    }
+
+    /// Regression: an expandable value read as plain text was refused. The expected answers are those
+    /// of Windows 11 for a value of the host registry.
+    #[test]
+    fn the_type_filter_applies_to_the_expanded_value() {
+        use windows_sys::Win32::Foundation::ERROR_UNSUPPORTED_TYPE;
+        use windows_sys::Win32::System::Registry::{RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ};
+
+        let served_type = |flags: u32| {
+            apply_get_value_contract(REG_EXPAND_SZ, vec![b'a', 0, 0, 0], flags).map(|(val_type, _)| val_type)
+        };
+        let refused = Err(ERROR_UNSUPPORTED_TYPE as i32);
+
+        assert_eq!(served_type(RRF_RT_REG_SZ), Ok(REG_SZ));
+        assert_eq!(served_type(RRF_RT_REG_EXPAND_SZ), refused);
+        assert_eq!(served_type(RRF_RT_REG_SZ | RRF_NOEXPAND), refused);
+        assert_eq!(
+            served_type(RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND),
+            Ok(REG_EXPAND_SZ)
         );
     }
 
