@@ -680,5 +680,292 @@
       "folder": "$PROFILE",
       "place": "root"
     }
-  ]
+  ],
+  "clean_machines": {
+    "x64": {
+      "7zip": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "7zFM.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "antigravity-manager": {
+        "ended": "killed: 9 processes stayed after close",
+        "exit_code": 15,
+        "windows": 2,
+        "injected": {
+          "antigravity-tools.exe": 1
+        },
+        "not_injected": {
+          "msedgewebview2.exe": 1,
+          "msedgewebview2.exe crashpad-handler": 2,
+          "msedgewebview2.exe gpu-process": 1,
+          "msedgewebview2.exe utility": 2,
+          "msedgewebview2.exe renderer": 2
+        },
+        "unreadable": {}
+      },
+      "antigravity": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "Antigravity.exe": 1,
+          "Antigravity.exe gpu-process": 1,
+          "Antigravity.exe utility": 1,
+          "Antigravity.exe renderer": 3,
+          "language_server.exe": 1
+        },
+        "not_injected": {
+          "conhost.exe": 1
+        },
+        "unreadable": {}
+      },
+      "gh": {
+        "ended": "exited",
+        "exit_code": 0,
+        "windows": 0,
+        "injected": {},
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "keepassxc": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 2,
+        "injected": {
+          "KeePassXC.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "notepad-plus-plus": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "notepad++.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "obsidian": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "Obsidian.exe": 1,
+          "Obsidian.exe gpu-process": 1,
+          "Obsidian.exe utility": 1,
+          "Obsidian.exe renderer": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "paint-net": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 5,
+        "injected": {
+          "paintdotnet.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "powershell": {
+        "ended": "exited",
+        "exit_code": 0,
+        "windows": 0,
+        "injected": {},
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "putty": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "PUTTY.EXE": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "sharex": {
+        "ended": "killed: 1 processes stayed after close",
+        "exit_code": 15,
+        "windows": 1,
+        "injected": {
+          "ShareX.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "sumatrapdf": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "SumatraPDF.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "vlc": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 2,
+        "injected": {
+          "vlc.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "vscode": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "Code.exe": 1,
+          "Code.exe gpu-process": 1,
+          "Code.exe utility": 5,
+          "Code.exe renderer": 1,
+          "copilot-runtime.exe": 1
+        },
+        "not_injected": {
+          "conhost.exe": 1
+        },
+        "unreadable": {}
+      }
+    },
+    "arm64": {
+      "antigravity": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 2,
+        "injected": {
+          "Antigravity.exe": 1,
+          "Antigravity.exe gpu-process": 1,
+          "Antigravity.exe utility": 1,
+          "Antigravity.exe renderer": 3,
+          "language_server.exe": 1,
+          "wsl.exe": 1
+        },
+        "not_injected": {
+          "conhost.exe": 2
+        },
+        "unreadable": {}
+      },
+      "gh": {
+        "ended": "exited",
+        "exit_code": 0,
+        "windows": 0,
+        "injected": {},
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "keepassxc": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 2,
+        "injected": {
+          "KeePassXC.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "notepad-plus-plus": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "notepad++.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "obsidian": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "Obsidian.exe": 1,
+          "Obsidian.exe gpu-process": 1,
+          "Obsidian.exe utility": 1,
+          "Obsidian.exe renderer": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "paint-net": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 5,
+        "injected": {
+          "paintdotnet.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "powershell": {
+        "ended": "exited",
+        "exit_code": 0,
+        "windows": 0,
+        "injected": {},
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "putty": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "PUTTY.EXE": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "sumatrapdf": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "SumatraPDF.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "vlc": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 2,
+        "injected": {
+          "vlc.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "vscode": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "Code.exe": 1,
+          "Code.exe utility": 5,
+          "Code.exe gpu-process": 1,
+          "Code.exe renderer": 1,
+          "cmd.exe": 1,
+          "copilot-runtime.exe": 1,
+          "git.exe": 5
+        },
+        "not_injected": {
+          "conhost.exe": 6
+        },
+        "unreadable": {}
+      }
+    }
+  }
 }

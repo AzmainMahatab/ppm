@@ -2,7 +2,9 @@
 
 Which popular applications install and run isolated under `ppm`, and what do they leave on the host?
 
-**Scope**: Windows 11 24H2 (26100), x64, 2026-12-26. Each application was installed from its real
+**Answer**: every catalog application installs and runs with the engine on x64 and, where it has a build, on ARM64. Two things still reach the host: Windows' spell checker (R43), and WebView2 applications, mainly when started as administrator (R44).
+
+**Scope**: a desktop PC with Windows 11 24H2 (26100), x64, and GitHub's clean x64 and ARM64 machines, 2026-12-26. Each application was installed from its real
 release and started with `ppm run`; nobody signed in or opened a document. Versions, process counts
 and folder results are in [application-compatibility.json](application-compatibility.json).
 
@@ -37,23 +39,36 @@ Processes without the engine after the fixes: only `conhost.exe`, the console ho
 for a console program. KeePassXC protects its process from being read, so the probe could not list
 its modules; that its settings landed in `Home` shows the engine was active.
 
+## Clean machines
+
+The `Application Compatibility` workflow gives each application a machine of its own: 14 applications on
+x64 and 11 on ARM64. All installed, were recognised as current when installed again, and ran with the
+engine. Each window was looked at and is drawn properly, except KeePassXC's, which blocks screenshots.
+
+- These machines run everything as administrator, unlike the desktop PC. That made Antigravity Tools
+  Manager's WebView2 lose the engine; on the same machine as a standard user it keeps it (R44).
+- ShareX and Antigravity Tools Manager keep running after their window closes, as on the PC.
+- On ARM64, Antigravity opens Windows' own "install WSL" console, because it asks for `wsl.exe`.
+
 ## Host writes after the fixes
 
 The host scan also sees every other program running at the time, so an entry counts only when it can
 be tied to an application.
 
-- **Windows' spell checker**: `%APPDATA%\Microsoft\Spelling\<language>\default.acl` and `.exc` on the
-  host were rewritten at the moment Visual Studio Code started. The spell checker is a Windows
+- **Windows' spell checker**: `%APPDATA%\Microsoft\Spelling\<language>\default.acl` and `.exc` appear
+  on the host for Visual Studio Code, Obsidian and Antigravity, on both architectures, and for no other
+  application. The spell checker is a Windows
   service process that the application calls, so the engine is not in it (R43).
 - **Explorer's own records** of windows and programs shown (`UserAssist`, `FeatureUsage`, `MuiCache`)
   are written by Windows for every program.
-- No file or key named after a catalog application was found.
+- **WebView2**: `HKCU\Software\Microsoft\EdgeWebView` appears on a clean machine that runs Antigravity
+  Tools Manager, with or without administrator rights (R44).
+- No other file or key traceable to a catalog application was found.
 
 ## Limits
 
 - Opening and closing exercises start-up only. Saving, printing, updating from inside the
   application and signing in were not tried.
-- ARM64 builds were resolved, not run.
 - The scan skips `ProgramData\Microsoft` and looks three levels deep into Documents, Downloads and
   similar folders. It does not list deletions or keys outside `HKCU`.
 
@@ -74,3 +89,7 @@ Repeat the runs when the engine's hooks change or an application joins the catal
 | 9 | Footprint and folder report, fixed engine | "after" column; no user folder on the host |
 | 10 | Close Visual Studio Code's window and wait | all processes gone after 2 s; the probe's 8 s limit had run out during a loaded start |
 | 11 | Install seven current applications again | GitHub CLI, 7-Zip, PuTTY and Paint.NET were downloaded again (R42) |
+| 12 | Every application on its own clean machine, x64 and ARM64 | 25 of 25 pass; WebView2 processes without the engine found |
+| 13 | Antigravity Tools Manager on the PC, as a standard user | WebView2 carries the engine; nothing written to its key |
+| 14 | The same on a clean machine, plain and with `--do-not-de-elevate` | engine lost both times |
+| 15 | The same on a clean machine, administrator against standard user | engine lost as administrator, kept as standard user; the key appears both times |
