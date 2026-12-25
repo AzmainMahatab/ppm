@@ -98,6 +98,7 @@ graph TD
 | :--- | :--- | :--- |
 | **`CreateProcessW`, `CreateProcessA`, `CreateProcessAsUserW`** | `kernelbase.dll` / `kernel32.dll` | Injects the engine into every spawned child via Microsoft Detours. Each entry point reaches `CreateProcessInternal*` on its own, so all three are hooked. The child is created frozen (`CREATE_SUSPENDED`), its mitigation policies queried from the kernel (CIG/ACG), and it is either injected with the engine build for the machine it runs as - through a Detours helper when its bitness differs (ADR-007) - or run uninjected in its own sandbox (hardened); an unverifiable policy, a failed injection or a failed resume all fail the spawn with the real OS error - see ADR-006. |
 | **`CreateProcessWithTokenW`, `CreateProcessWithLogonW`** | `advapi32.dll` | Same admission as above. The secondary-logon service creates the child, but honours `CREATE_SUSPENDED` and returns handles with full access. The caller's environment is passed on, because the service would otherwise give the child the one of the user's own profile. WebView2 starts its browser this way when the application runs as administrator. |
+| **`NtResumeThread`** | `ntdll.dll` | Checks a child again that the application itself created suspended. Such a child can be changed before it runs: Firefox copies the import table of its executable over the child's, which removes the engine. If the import table is not as the injection left it, the engine is added again; if that fails, the resume fails. |
 | **`NtCreateKey`, `NtOpenKey`, `NtOpenKeyEx`, `NtSetValueKey`, `NtDeleteValueKey`, `NtDeleteKey`, `NtQueryValueKey`** | `ntdll.dll` | Apply the overlay to registry calls that do not pass through a `Reg*` function; Chromium's launcher module makes them. Keys of hive files an application loads for itself are left alone. While a `Reg*` hook runs, these forward. `NtRenameKey` is refused for keys of the host's hives. |
 | **`NtClose`** | `ntdll.dll` | Closes the handles the engine makes up for keys that exist only in the overlay; every other handle is forwarded after one comparison. |
 | **`RegOpenKeyExW`** | `kernelbase.dll` / `advapi32.dll` | Normalizes registry paths (`HKCU\...`, `HKLM\...`); tracks handle in `VirtualHandleTable`. |
@@ -189,7 +190,8 @@ crates/redirector/src/
 │
 ├── process/                        # Process Virtualization
 │   ├── mod.rs                      # Process module export & initialization
-│   └── hooks.rs                    # CreateProcessW / A / AsUserW / WithTokenW / WithLogonW Detour Hooks
+│   ├── hooks.rs                    # CreateProcessW / A / AsUserW / WithTokenW / WithLogonW Detour Hooks
+│   └── held.rs                     # Second check of children the application created suspended
 │
 ├── credentials/                    # Credential Store Virtualization
 │   ├── mod.rs                      # Credentials module export & initialization
@@ -255,6 +257,7 @@ crates/injection/                   # Shared by ppm (root launch) and redirector
     ├── detours.rs                  # Detours API (extern "system")
     ├── machine.rs                  # Machine of a process / of the host
     ├── engine.rs                   # choose_engine (pure), ANSI path encoding
+    ├── image.rs                    # The import directory of another process's executable
     └── helper.rs                   # Helper-route handshake: the helper verifies, the injector confirms
 
 crates/profile/                     # The portable profile's folders and variables, shared by ppm and redirector

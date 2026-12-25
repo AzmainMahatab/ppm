@@ -24,6 +24,8 @@ use windows_sys::Win32::System::Threading::{
 
 use crate::support::{to_ansi, to_wide};
 
+mod restored_imports;
+
 pub(crate) fn run() -> Result<(), String> {
     // The e2e manifest declares this variable via `global_env` with a {root} template;
     // it must arrive expanded in this process - the whole runner env pipeline is under
@@ -45,6 +47,8 @@ pub(crate) fn run() -> Result<(), String> {
     spawn_via_create_process_as_user_w(&child_command)?;
     spawn_via_create_process_with_logon_w(&child_command)?;
     spawn_via_create_process_with_token_w(&child_command)?;
+    restored_imports::run(&child_command)?;
+    child_with_its_own_machine_data()?;
 
     // Regression: the engine injected its own build into every child, so a child of the other
     // bitness - a 32-bit helper of a 64-bit application, or the reverse - could not load it and
@@ -56,6 +60,21 @@ pub(crate) fn run() -> Result<(), String> {
         .map_err(|error| format!("other-bitness peer probe '{peer}': {error}"))?;
 
     println!("  -> Process Injection Boundary PASSED!");
+    Ok(())
+}
+
+/// The child's shell-paths suite requires `ProgramData` to be where its variable says.
+fn child_with_its_own_machine_data() -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("child with its own ProgramData: {error}");
+    let root = env::var("PPM_ROOT").map_err(|error| format!("PPM_ROOT: {error}"))?;
+    let status = std::process::Command::new(env::current_exe().map_err(failed)?)
+        .arg("--child")
+        .env("ProgramData", format!(r"{root}\Home\ProgramData"))
+        .status()
+        .map_err(failed)?;
+    if !status.success() {
+        return Err(format!("the child with its own ProgramData ended with {status}"));
+    }
     Ok(())
 }
 

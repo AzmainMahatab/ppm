@@ -62,6 +62,16 @@ the spawning application observes a failed spawn instead of a boundary breach.
    bit 0; ProhibitDynamicCode: bit 0) and the pinned `windows-sys` type
    definitions, per the standing empirical-verification methodology.
 
+4. **A child the application holds suspended is checked twice** (added 2026-12-26).
+   An application that creates a child with `CREATE_SUSPENDED` can change it before
+   it runs. Firefox restores each child's import table from the executable on disk,
+   which removes the engine after a successful injection. The import directory is
+   recorded when the engine is added and compared when the main thread is resumed
+   (`NtResumeThread`). If it differs, the engine is added again; if that fails, the
+   resume fails and the application still holds the suspended child. A 32-bit
+   application cannot read a 64-bit child, so that combination is checked only at
+   creation.
+
 ## Alternatives Considered
 
 - **Fail-open to unvirtualized (rejected)** - the pre-existing and initially

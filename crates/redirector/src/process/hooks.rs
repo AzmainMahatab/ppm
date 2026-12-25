@@ -1,5 +1,7 @@
+use super::held;
 use crate::detour::{guard_detour, hook_export, load_trampoline, try_load_trampoline};
 use crate::{BOOL, FALSE, TRUE};
+use injection::Machine;
 use std::cell::Cell;
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::AtomicPtr;
@@ -225,7 +227,7 @@ unsafe fn start_frozen_child(api: &str, proc_info: LpprocessInformation, caller_
 
 /// The `CreateProcessW` a Detours helper is started through: the un-hooked trampoline, so the
 /// helper is not itself intercepted, or the export itself when it was never hooked.
-fn helper_create_process() -> *const c_void {
+pub(super) fn helper_create_process() -> *const c_void {
     try_load_trampoline(&REAL_CREATE_PROCESS_W).map_or(CreateProcessW as *const c_void, |trampoline| {
         trampoline.cast_const()
     })
@@ -254,6 +256,22 @@ unsafe fn admit_frozen_child(api: &str, proc_info: LpprocessInformation, caller_
             match unsafe { injection::inject_suspended(process, pid, &lib_dir, helper_create_process()) } {
                 Ok(machine) => {
                     tracing::info!("{api} [Child Injected]: {machine} engine injected into child {pid}");
+                    // Why not every child: a 32-bit process cannot read a 64-bit one, so it has
+                    // nothing to compare when the child is resumed.
+                    let readable = Machine::current().is_64_bit() || !machine.is_64_bit();
+                    if caller_flags & CREATE_SUSPENDED != 0 && readable {
+                        // SAFETY: the same full-access handle to the still suspended process.
+                        if let Err(error) = unsafe { held::watch(process, pid) } {
+                            tracing::error!(
+                                "{api} [Injection Failed]: cannot watch child {pid}: {error}; spawn refused"
+                            );
+                            unsafe {
+                                discard_frozen_child(proc_info);
+                                SetLastError(error.raw_os_error().unwrap_or(0) as u32);
+                            }
+                            return FALSE;
+                        }
+                    }
                 }
                 Err(error) => {
                     // Fail-fast (ADR-006): a child the engine cannot inject is refused with the

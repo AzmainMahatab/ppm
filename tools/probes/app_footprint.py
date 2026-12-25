@@ -169,10 +169,16 @@ def capture(window: Window, path: Path) -> None:
 
 
 class AppTree:
-    """The processes one `ppm run` started, remembered after their parents end."""
+    """The processes of one application: those its `ppm run` started, remembered after their parents
+    end, and those running from its folder.
 
-    def __init__(self, launcher: subprocess.Popen):
+    The folder finds what the parents miss: Firefox's first process ends as soon as it has started
+    the browser, which can happen between two looks.
+    """
+
+    def __init__(self, launcher: subprocess.Popen, folder: Path):
         self.known: dict[int, psutil.Process] = {}
+        self.folder = folder
         try:
             self.roots = [psutil.Process(launcher.pid)]
         except psutil.NoSuchProcess:
@@ -185,6 +191,10 @@ class AppTree:
                 self.known |= {child.pid: child for child in parent.children(recursive=True)}
             except psutil.NoSuchProcess:
                 continue
+        for process in psutil.process_iter(["exe"]):
+            executable = process.info["exe"]
+            if executable and Path(executable).is_relative_to(self.folder):
+                self.known[process.pid] = process
         return [process for process in self.known.values() if process.is_running()]
 
     def end(self) -> None:
@@ -239,6 +249,15 @@ def process_role(process: psutil.Process) -> str:
     return ""
 
 
+def app_folder(root: Path, app: str) -> Path:
+    manifest = json.loads((root / ".ppm" / "apps.json").read_text(encoding="utf-8"))
+    target = manifest["apps"][app]["target_dir"]
+    installed = [folder for folder in (root / "Apps").glob(f"*/{target}") if folder.is_dir()]
+    if len(installed) != 1:
+        raise RuntimeError(f"{app}: expected one installed folder, found {installed}")
+    return installed[0]
+
+
 def run_app(ppm: Path, root: Path, out: Path, spec: str) -> AppResult:
     app, _, raw_arguments = spec.partition("=")
     arguments = raw_arguments.split("|") if raw_arguments else []
@@ -250,7 +269,7 @@ def run_app(ppm: Path, root: Path, out: Path, spec: str) -> AppResult:
         launcher = subprocess.Popen(
             [ppm, "run", app, *arguments], cwd=root, stdout=sink, stderr=subprocess.STDOUT
         )
-        tree = AppTree(launcher)
+        tree = AppTree(launcher, app_folder(root, app))
         if arguments:
             await_console(launcher, tree, result)
         else:
@@ -273,8 +292,10 @@ def await_console(launcher: subprocess.Popen, tree: AppTree, result: AppResult) 
 
 def exercise_window(launcher: subprocess.Popen, tree: AppTree, out: Path, result: AppResult) -> None:
     deadline = time.monotonic() + WINDOW_DEADLINE_S
-    while launcher.poll() is None and time.monotonic() < deadline:
-        if visible_windows({process.pid for process in tree.refresh()}):
+    while time.monotonic() < deadline:
+        ended = launcher.poll() is not None
+        processes = tree.refresh()
+        if visible_windows({process.pid for process in processes}) or (ended and not processes):
             break
         time.sleep(0.25)
     time.sleep(SETTLE_S)

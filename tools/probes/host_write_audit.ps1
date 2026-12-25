@@ -5,7 +5,7 @@
 #     ./tools/probes/host_write_audit.ps1 -Root <portable root> -App <id> [-Rights restricted]
 #
 # Needs an elevated session and changes the machine's audit policy and the audit rules of the user's
-# AppData and HKCU\Software, so it is meant for a CI runner or a virtual machine.
+# AppData, ProgramData and HKCU\Software, so it is meant for a CI runner or a virtual machine.
 param(
     [Parameter(Mandatory)] [string] $Root,
     [Parameter(Mandatory)] [string] $App,
@@ -31,8 +31,9 @@ Set-ItemProperty $policy ProcessCreationIncludeCmdLine_Enabled 1 -Type DWord
 wevtutil sl Security /ms:536870912
 
 $everyone = [Security.Principal.SecurityIdentifier]::new("S-1-1-0")
-foreach ($folder in "Roaming", "Local", "LocalLow") {
-    $path = Join-Path $env:USERPROFILE "AppData\$folder"
+$folders = @("Roaming", "Local", "LocalLow" | ForEach-Object { Join-Path $env:USERPROFILE "AppData\$_" }) +
+    $env:ProgramData
+foreach ($path in $folders) {
     $acl = Get-Acl $path -Audit
     $acl.AddAuditRule([Security.AccessControl.FileSystemAuditRule]::new(
             $everyone, "WriteData,AppendData,Delete", "ContainerInherit,ObjectInherit", "None", "Success"))

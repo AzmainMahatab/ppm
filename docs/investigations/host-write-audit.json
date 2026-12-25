@@ -328,7 +328,7 @@
         "with": {
           "antigravity-tools.exe": 1,
           "msedgewebview2.exe": 1,
-          "msedgewebview2.exe crashpad-handler": 2,
+          "msedgewebview2.exe crashpad-handler": 1,
           "msedgewebview2.exe gpu-process": 1,
           "msedgewebview2.exe utility": 2
         },
@@ -344,7 +344,7 @@
         "with": {
           "antigravity-tools.exe": 1,
           "msedgewebview2.exe": 1,
-          "msedgewebview2.exe crashpad-handler": 2,
+          "msedgewebview2.exe crashpad-handler": 1,
           "msedgewebview2.exe gpu-process": 1,
           "msedgewebview2.exe utility": 2
         },
@@ -353,6 +353,26 @@
           "msedgewebview2.exe renderer": 2,
           "ppm.exe": 1
         }
+      },
+      "host_writes": {}
+    },
+    "firefox (full)": {
+      "engine": {
+        "with": {
+          "crashhelper.exe": 1,
+          "firefox.exe": 9
+        },
+        "without": {}
+      },
+      "host_writes": {}
+    },
+    "firefox (restricted)": {
+      "engine": {
+        "with": {
+          "crashhelper.exe": 1,
+          "firefox.exe": 9
+        },
+        "without": {}
       },
       "host_writes": {}
     },
@@ -445,10 +465,7 @@
           "ppm.exe": 1
         }
       },
-      "host_writes": {
-        "Code.exe: %USERPROFILE%\\AppData\\Local\\Microsoft\\TokenBroker\\Cache\\01c5cb21ab1d4fd56e65159d6c36cd5db1f647e1.tbres": 1,
-        "Code.exe: %USERPROFILE%\\AppData\\Local\\Microsoft\\TokenBroker\\Cache\\678fef1695c1ab31aea8751bb116b7ec3d8f13ee.tbres": 1
-      }
+      "host_writes": {}
     },
     "vscode (restricted)": {
       "engine": {
@@ -461,14 +478,10 @@
         },
         "without": {
           "conhost.exe": 2,
-          "crashhelper.exe": 1,
           "ppm.exe": 1
         }
       },
-      "host_writes": {
-        "Code.exe: %USERPROFILE%\\AppData\\Local\\Microsoft\\TokenBroker\\Cache\\01c5cb21ab1d4fd56e65159d6c36cd5db1f647e1.tbres": 1,
-        "Code.exe: %USERPROFILE%\\AppData\\Local\\Microsoft\\TokenBroker\\Cache\\678fef1695c1ab31aea8751bb116b7ec3d8f13ee.tbres": 1
-      }
+      "host_writes": {}
     }
   }
 }

@@ -79,7 +79,7 @@
 - [x] R36 Every user folder resolves into `Home` — no per-user folder an application asks Windows for, nor its temporary folder, names a place on the host. [details](docs/roadmap/R36.md#r36-every-user-folder-resolves-into-home)
 - [x] R37 An install that cannot run is refused — an install that reports success has the declared executable, built for the requested architecture. [details](docs/roadmap/R37.md#r37-an-install-that-cannot-run-is-refused)
 - [x] R38 Registry records are not lost between processes — a process reads every record other processes append to the registry journal, whatever the timing. [details](docs/roadmap/R38.md#r38-registry-records-are-not-lost-between-processes)
-- [ ] R39 Firefox runs isolated — Firefox opens with every process isolated or in its own sandbox by its own policy, and leaves nothing on the host. [details](docs/roadmap/R39.md#r39-firefox-runs-isolated)
+- [x] R39 Firefox runs isolated — Firefox opens with every process isolated or in its own sandbox by its own policy, and leaves nothing on the host. [details](docs/roadmap/R39.md#r39-firefox-runs-isolated)
 - [x] R40 Registry writes refused for an unknown key — running the catalog logs no refused registry write. [details](docs/roadmap/R40.md#r40-registry-writes-refused-for-an-unknown-key)
 - [x] R41 A compacted registry journal is always noticed — a process reads the registry correctly after another process compacted the journal, however long it waited. [details](docs/roadmap/R41.md#r41-a-compacted-registry-journal-is-always-noticed)
 - [x] R42 An up-to-date application is recognised — installing or updating an application that is at the latest release downloads nothing. [details](docs/roadmap/R42.md#r42-an-up-to-date-application-is-recognised)

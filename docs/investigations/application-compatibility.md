@@ -2,7 +2,7 @@
 
 Which popular applications install and run isolated under `ppm`, and what do they leave on the host?
 
-**Answer**: every catalog application installs and runs with the engine on x64 and, where it has a build, on ARM64. Of the six applications whose host writes were audited, five write nothing there; Visual Studio Code writes a sign-in cache of Windows (R47).
+**Answer**: every catalog application installs and runs with the engine on x64 and, where it has a build, on ARM64. The seven applications whose host writes were audited write nothing there.
 
 **Scope**: a desktop PC with Windows 11 24H2 (26100), x64, and GitHub's clean x64 and ARM64 machines, 2026-12-26. Each application was installed from its real
 release and started with `ppm run`; nobody signed in or opened a document. Versions, process counts
@@ -31,7 +31,7 @@ user folder through each API.
 | SumatraPDF | installed, but its executable was not where ppm looked | opens, closes | `Home` |
 | Visual Studio Code | opens | opens, closes | `Home` |
 | VLC | opens, closes | opens, closes | `Home` |
-| Firefox | opens; writes to `ProgramData`, eight processes without the engine | not in the catalog (R39) | |
+| Firefox | opens; writes to `ProgramData`, eight processes without the engine | opens, closes (R39) | `Home` |
 
 For the "before" run, the paths of 7-Zip and SumatraPDF were corrected by hand so they could start.
 
@@ -42,7 +42,7 @@ its modules; that its settings landed in `Home` shows the engine was active.
 ## Clean machines
 
 The `Application Compatibility` workflow gives each application a machine of its own: 14 applications on
-x64 and 11 on ARM64. All installed, were recognised as current when installed again, and ran with the
+x64 and 11 on ARM64, and Firefox on both since R39. All installed, were recognised as current when installed again, and ran with the
 engine. Each window was looked at and is drawn properly, except KeePassXC's, which blocks screenshots.
 
 - These machines run everything as administrator, unlike the desktop PC. That made Antigravity Tools
@@ -67,24 +67,26 @@ be tied to an application.
 ## Who writes to the host
 
 A scan shows that something changed, not which program did it. `tools/probes/host_write_audit.ps1`
-switches on Windows' security audit for the user's `AppData` and `HKCU\Software`, runs one application
+switches on Windows' security audit for the user's `AppData`, `ProgramData` and `HKCU\Software`, runs one application
 for 20 seconds and lists each write with the process that made it, and how each process was started.
-Six x64 applications ran on clean machines of their own, once as administrator and once as a standard
+Seven x64 applications ran on clean machines of their own, once as administrator and once as a standard
 user. [host-write-audit.json](host-write-audit.json) holds the results.
 
-| Application | Distinct host writes before | With the fixes of R40 to R46 |
+| Application | Distinct host writes before | With the fixes of R39 to R47 |
 | :--- | :--- | :--- |
 | Antigravity Tools Manager, administrator | 51 | 0 |
 | Antigravity Tools Manager, standard user | 2 | 0 |
 | Antigravity, Obsidian | 2 | 0 |
+| Firefox | not measured | 0 |
 | Paint.NET, ShareX | 0 | 0 |
-| Visual Studio Code, administrator | 39 | 2 |
-| Visual Studio Code, standard user | 4 | 2 |
+| Visual Studio Code, administrator | 39 | 0 |
+| Visual Studio Code, standard user | 4 | 0 |
 
 - The browser of WebView2 is started with `CreateProcessWithTokenW` when the application is an
   administrator. With that function covered, every WebView2 process carries the engine except the
   renderers, whose own policy forbids it.
-- The two writes left are files of Windows' sign-in cache, made by Visual Studio Code's own process (R47).
+- The "before" runs did not watch `ProgramData`.
+- Windows' sign-in cache was the last write left. Visual Studio Code's own process made it, through a function that takes the variables from the host user's profile (R47).
 - PowerShell, which had eight registry writes refused at every start, has none.
 - Windows reuses the numbers of ended processes, so unrelated programs can be listed as part of an
   application: a scheduled task of Firefox in the runs of Visual Studio Code. The "before" runs may
@@ -126,4 +128,9 @@ Repeat the runs when the engine's hooks change or an application joins the catal
 | 21 | Audit with the folder functions of `windows.storage.dll` hooked | the spell checker still wrote to the host |
 | 22 | The spell checker alone under the debugger | it asks `profapi.dll` for the folder |
 | 23 | The same with `User Shell Folders` pointing to another folder | its files moved there |
-| 24 | Audit and all 25 application runs with the final engine | all pass; only the sign-in cache is written |
+| 24 | Audit and all 25 application runs with the fixes of R40 to R46 | all pass; only the sign-in cache is written |
+| 25 | Windows' account library alone under the debugger | it opens the cache without calling a folder function; its imports name `ExpandEnvironmentStringsForUserW` |
+| 26 | Make `CreateEnvironmentBlock` fail, then the wide functions, in a throwaway process | the expansion does not use the first; `GetUserProfileDirectoryA` does not use its wide form |
+| 27 | First engine with the `ProgramData` rule | Paint.NET and Firefox hung: the host's folder was asked of the shell, whose registry read waited for the same answer |
+| 28 | Firefox with the engine kept in every process | reported as opening no window; the script had lost the browser when Firefox's first process ended, and now also looks for processes by folder |
+| 29 | Audit of seven applications and all 27 application runs with the final engine | all pass; nothing written to the host |
