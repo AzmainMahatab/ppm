@@ -26,7 +26,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use crate::registry::store::{SerializedKey, VirtualRegistryData};
@@ -121,11 +121,6 @@ impl Journal {
 
         let key_count = legacy.keys.len();
         self.append(&RegistryOp::Snapshot { keys: legacy.keys });
-        // `append` credits this process with having already replayed what it wrote, which is
-        // right for its own mutations but wrong here: the migrating process has not applied the
-        // snapshot to its hive yet. Rewinding lets the caller's replay pick it up, so the
-        // process that migrates ends up with the same state as every process after it.
-        self.replayed_to = 0;
         tracing::info!(
             "Registry journal: migrated {key_count} keys from the legacy snapshot '{}'",
             snapshot_path.display()
@@ -181,37 +176,30 @@ impl Journal {
 
         let mut ops = Vec::new();
         let mut consumed = start;
-        for line in reader.by_ref().lines() {
-            let line = match line {
-                Ok(line) => line,
-                Err(e) => {
-                    tracing::error!(
-                        "Registry journal '{}' is unreadable past byte {consumed} ({e}); the rest is skipped",
-                        self.path.display()
-                    );
-                    break;
-                }
-            };
-            // Advance past the line and its terminator so a torn final line is re-read whole
-            // next time instead of being consumed half-parsed.
-            let line_bytes = line.len() as u64 + 1;
-            if line.trim().is_empty() {
-                consumed += line_bytes;
-                continue;
+        let mut record = Vec::new();
+        loop {
+            record.clear();
+            if let Err(e) = reader.read_until(b'\n', &mut record) {
+                tracing::error!(
+                    "Registry journal '{}' is unreadable past byte {consumed} ({e}); the rest is skipped",
+                    self.path.display()
+                );
+                break;
             }
-            match serde_json::from_str::<RegistryOp>(&line) {
-                Ok(op) => {
-                    ops.push(op);
-                    consumed += line_bytes;
-                }
-                Err(e) => {
-                    tracing::error!(
-                        "Registry journal '{}' holds an unparseable record at byte {consumed} ({e}); it is skipped",
-                        self.path.display()
-                    );
-                    consumed += line_bytes;
-                }
+            // Only a terminated record is complete. An unterminated tail is one another process
+            // is still writing, so it is left to be read whole next time.
+            if record.last() != Some(&b'\n') {
+                break;
             }
+            match serde_json::from_slice::<RegistryOp>(&record) {
+                Ok(op) => ops.push(op),
+                Err(_) if record.trim_ascii().is_empty() => {}
+                Err(e) => tracing::error!(
+                    "Registry journal '{}' holds an unparseable record at byte {consumed} ({e}); it is skipped",
+                    self.path.display()
+                ),
+            }
+            consumed += record.len() as u64;
         }
 
         self.replayed_to = consumed;
@@ -219,6 +207,13 @@ impl Journal {
     }
 
     /// Appends one op as a single line.
+    ///
+    /// # Why the read position does not move
+    /// Another process may append between this process's last read and this write, so where the
+    /// line lands is unknown. Counting it as already read moved the position into the middle of
+    /// the other process's record, which was then lost to this one. The op is read back instead:
+    /// replaying it is harmless, and applying every op in file order is what makes all processes
+    /// agree on the result.
     pub(crate) fn append(&mut self, op: &RegistryOp) {
         let mut line = match serde_json::to_string(op) {
             Ok(line) => line,
@@ -248,9 +243,7 @@ impl Journal {
                         "Failed to append to registry journal '{}': {e}",
                         self.path.display()
                     );
-                    return;
                 }
-                self.replayed_to += line.len() as u64;
             }
             Err(e) => tracing::error!(
                 "Failed to open registry journal '{}' for append: {e}",
@@ -351,9 +344,6 @@ mod tests {
             key: "HKCU\\B".to_string(),
         });
 
-        // The writer already accounted for its own appends, so it re-reads nothing.
-        assert!(journal.read_new_ops().ops.is_empty());
-
         // A second reader - the stand-in for another injected process - sees both.
         let mut reader = Journal::open(&dir.path().join("registry.json"));
         let read = reader.read_new_ops();
@@ -398,6 +388,41 @@ mod tests {
             .collect();
         assert!(keys.contains(&"HKCU\\FIRST"));
         assert!(keys.contains(&"HKCU\\SECOND"));
+    }
+
+    /// Regression: after an append, the writer skipped as many bytes as it had written, although
+    /// another process's record lay there; it then read on from the middle of a record.
+    #[test]
+    fn a_record_appended_by_another_process_before_ones_own_is_still_read() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let hive = dir.path().join("registry.json");
+        let created = |key: &str| RegistryOp::CreateKey { key: key.to_string() };
+        let (mut ours, mut theirs) = (Journal::open(&hive), Journal::open(&hive));
+
+        theirs.append(&created("HKCU\\A_LONGER_KEY_OF_ANOTHER_PROCESS"));
+        ours.append(&created("HKCU\\OURS"));
+
+        assert_eq!(
+            ours.read_new_ops().ops,
+            [
+                created("HKCU\\A_LONGER_KEY_OF_ANOTHER_PROCESS"),
+                created("HKCU\\OURS")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_record_still_being_written_is_read_once_it_is_complete() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let journal_file = dir.path().join("registry.jsonl");
+        let record = b"{\"op\":\"create_key\",\"key\":\"HKCU\\\\A\"}\n";
+        std::fs::write(&journal_file, &record[..20]).unwrap();
+
+        let mut journal = Journal::open(&dir.path().join("registry.json"));
+        assert!(journal.read_new_ops().ops.is_empty());
+
+        std::fs::write(&journal_file, record).unwrap();
+        assert_eq!(journal.read_new_ops().ops.len(), 1);
     }
 
     #[test]
