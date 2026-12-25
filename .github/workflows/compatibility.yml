@@ -1,0 +1,105 @@
+name: Application Compatibility
+
+# Installs and runs every catalog application from its real release, each on a clean machine of its
+# own, so whatever is written outside the portable root can be traced to that application.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "manifests/apps.json"
+      - "tools/probes/**"
+      - ".github/workflows/compatibility.yml"
+      - ".github/scripts/run-catalog-app.ps1"
+
+permissions:
+  contents: read
+
+jobs:
+  catalog:
+    name: List Applications
+    if: github.actor == github.repository_owner
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      # An entry with `global_env` is an engine other applications use (WebView2), not one to run.
+      - name: List each supported application and architecture
+        id: list
+        run: |
+          matrix=$(jq -c '[.apps | to_entries[]
+            | select(.value.global_env == null)
+            | .key as $app
+            | (.value.supported_arch // ["x64", "arm64"])[]
+            | {app: $app, arch: ., runner: (if . == "arm64" then "windows-11-arm" else "windows-latest" end)}
+          ] | {include: .}' manifests/apps.json)
+          echo "$matrix"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.arch }})
+    if: github.actor == github.repository_owner
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Pinned Rust Toolchain
+        run: rustup toolchain install
+
+      - name: Restore Build Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release -p ppm
+
+      - name: Upload ppm
+        uses: actions/upload-artifact@v7
+        with:
+          name: ppm-${{ matrix.arch }}
+          path: target/release/ppm.exe
+
+  application:
+    name: ${{ matrix.app }} (${{ matrix.arch }})
+    needs: [catalog, build]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.catalog.outputs.matrix) }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Download ppm
+        uses: actions/download-artifact@v8
+        with:
+          name: ppm-${{ matrix.arch }}
+          path: portable
+
+      - name: Install, run and inspect
+        shell: pwsh
+        run: ./.github/scripts/run-catalog-app.ps1 -App ${{ matrix.app }} -Root portable -Out report
+
+      - name: Upload Report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-${{ matrix.app }}-${{ matrix.arch }}
+          path: |
+            report
+            portable/.ppm/logs

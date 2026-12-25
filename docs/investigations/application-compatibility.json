@@ -1,0 +1,684 @@
+{
+  "date": "2026-12-26",
+  "system": "Windows 11 24H2 (26100), x64",
+  "installed_versions": {
+    "7zip": "26.6.0",
+    "antigravity": "-",
+    "antigravity-manager": "-",
+    "gh": "0.0.0",
+    "keepassxc": "2.8.0",
+    "notepad-plus-plus": "8.9.9.1",
+    "obsidian": "1.16.2",
+    "paint-net": "5.201.9838.33063",
+    "powershell": "7.7.1",
+    "putty": "0.85.0",
+    "sharex": "22.5.0",
+    "sumatrapdf": "3.6.1",
+    "vlc": "3.0.24",
+    "vscode": "1.151.1",
+    "webview2": "-"
+  },
+  "runs": {
+    "before": {
+      "7zip": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "7zFM.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "notepad-plus-plus": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "notepad++.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "sumatrapdf": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "SumatraPDF-3.6.1-64.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "putty": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "PUTTY.EXE": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "keepassxc": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {},
+        "not_injected": {},
+        "unreadable": {
+          "KeePassXC.exe": 1
+        }
+      },
+      "paint-net": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "paintdotnet.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "sharex": {
+        "ended": "killed: 1 processes stayed after close",
+        "exit_code": 15,
+        "windows": 1,
+        "injected": {
+          "ShareX.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "vscode": {
+        "ended": "killed: 4 processes stayed after close",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "Code.exe": 1,
+          "Code.exe crashpad-handler": 1,
+          "Code.exe gpu-process": 1,
+          "Code.exe utility": 5,
+          "Code.exe renderer": 1,
+          "copilot-runtime.exe": 1
+        },
+        "not_injected": {
+          "conhost.exe": 1
+        },
+        "unreadable": {}
+      },
+      "firefox": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "firefox.exe": 1,
+          "crashhelper.exe": 1
+        },
+        "not_injected": {
+          "firefox.exe": 8
+        },
+        "unreadable": {}
+      },
+      "obsidian": {
+        "ended": "ended by itself",
+        "exit_code": 1,
+        "windows": 0,
+        "injected": {},
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "vlc": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 2,
+        "injected": {
+          "vlc.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "gh": {
+        "ended": "exited",
+        "exit_code": 0,
+        "windows": 0,
+        "injected": {},
+        "not_injected": {},
+        "unreadable": {}
+      }
+    },
+    "after": {
+      "7zip": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "7zFM.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "notepad-plus-plus": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "notepad++.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "sumatrapdf": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "SumatraPDF.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "putty": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "PUTTY.EXE": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "keepassxc": {
+        "ended": "killed: 1 processes stayed after close",
+        "exit_code": 15,
+        "windows": 2,
+        "injected": {},
+        "not_injected": {},
+        "unreadable": {
+          "KeePassXC.exe": 1
+        }
+      },
+      "paint-net": {
+        "ended": "killed: 1 processes stayed after close",
+        "exit_code": 15,
+        "windows": 5,
+        "injected": {
+          "paintdotnet.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "sharex": {
+        "ended": "killed: 1 processes stayed after close",
+        "exit_code": 15,
+        "windows": 1,
+        "injected": {
+          "ShareX.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "vscode": {
+        "ended": "killed: 9 processes stayed after close",
+        "exit_code": 15,
+        "windows": 1,
+        "injected": {
+          "Code.exe": 1,
+          "Code.exe gpu-process": 1,
+          "Code.exe utility": 5,
+          "Code.exe renderer": 1,
+          "copilot-runtime.exe": 1
+        },
+        "not_injected": {
+          "conhost.exe": 1
+        },
+        "unreadable": {}
+      },
+      "obsidian": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "Obsidian.exe": 1,
+          "Obsidian.exe gpu-process": 1,
+          "Obsidian.exe utility": 1,
+          "Obsidian.exe renderer": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "vlc": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 2,
+        "injected": {
+          "vlc.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "gh": {
+        "ended": "exited",
+        "exit_code": 0,
+        "windows": 0,
+        "injected": {},
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "powershell": {
+        "ended": "exited",
+        "exit_code": 0,
+        "windows": 0,
+        "injected": {},
+        "not_injected": {},
+        "unreadable": {}
+      }
+    },
+    "second_start": {
+      "paint-net": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {
+          "paintdotnet.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "keepassxc": {
+        "ended": "closed",
+        "exit_code": 0,
+        "windows": 1,
+        "injected": {},
+        "not_injected": {},
+        "unreadable": {
+          "KeePassXC.exe": 1
+        }
+      },
+      "sharex": {
+        "ended": "killed: 1 processes stayed after close",
+        "exit_code": 15,
+        "windows": 1,
+        "injected": {
+          "ShareX.exe": 1
+        },
+        "not_injected": {},
+        "unreadable": {}
+      },
+      "vscode": {
+        "ended": "killed: 10 processes stayed after close",
+        "exit_code": 15,
+        "windows": 1,
+        "injected": {
+          "Code.exe": 1,
+          "Code.exe crashpad-handler": 1,
+          "Code.exe gpu-process": 1,
+          "Code.exe utility": 5,
+          "Code.exe renderer": 1,
+          "copilot-runtime.exe": 1
+        },
+        "not_injected": {
+          "conhost.exe": 1
+        },
+        "unreadable": {}
+      }
+    }
+  },
+  "folders_after": [
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "Profile",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "Profile",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "LocalAppData",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "LocalAppData",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "LocalAppDataLow",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "LocalAppDataLow",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "RoamingAppData",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "RoamingAppData",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "Documents",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "Documents",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "Desktop",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "Desktop",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "Downloads",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "Downloads",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "Pictures",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "Pictures",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "Music",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "Music",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "Videos",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "Videos",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "SavedGames",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "SavedGames",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "Screenshots",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "Screenshots",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "Recent",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "Recent",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "Startup",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "Startup",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderPath",
+      "folder": "Programs",
+      "place": "root"
+    },
+    {
+      "api": "SHGetKnownFolderIDList",
+      "folder": "Programs",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathW",
+      "folder": "Desktop",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathA",
+      "folder": "Desktop",
+      "place": "root"
+    },
+    {
+      "api": "SHGetSpecialFolderPathW",
+      "folder": "Desktop",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathW",
+      "folder": "Documents",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathA",
+      "folder": "Documents",
+      "place": "root"
+    },
+    {
+      "api": "SHGetSpecialFolderPathW",
+      "folder": "Documents",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathW",
+      "folder": "Pictures",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathA",
+      "folder": "Pictures",
+      "place": "root"
+    },
+    {
+      "api": "SHGetSpecialFolderPathW",
+      "folder": "Pictures",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathW",
+      "folder": "Music",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathA",
+      "folder": "Music",
+      "place": "root"
+    },
+    {
+      "api": "SHGetSpecialFolderPathW",
+      "folder": "Music",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathW",
+      "folder": "Videos",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathA",
+      "folder": "Videos",
+      "place": "root"
+    },
+    {
+      "api": "SHGetSpecialFolderPathW",
+      "folder": "Videos",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathW",
+      "folder": "RoamingAppData",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathA",
+      "folder": "RoamingAppData",
+      "place": "root"
+    },
+    {
+      "api": "SHGetSpecialFolderPathW",
+      "folder": "RoamingAppData",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathW",
+      "folder": "LocalAppData",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathA",
+      "folder": "LocalAppData",
+      "place": "root"
+    },
+    {
+      "api": "SHGetSpecialFolderPathW",
+      "folder": "LocalAppData",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathW",
+      "folder": "Profile",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathA",
+      "folder": "Profile",
+      "place": "root"
+    },
+    {
+      "api": "SHGetSpecialFolderPathW",
+      "folder": "Profile",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathW",
+      "folder": "Recent",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathA",
+      "folder": "Recent",
+      "place": "root"
+    },
+    {
+      "api": "SHGetSpecialFolderPathW",
+      "folder": "Recent",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathW",
+      "folder": "Startup",
+      "place": "root"
+    },
+    {
+      "api": "SHGetFolderPathA",
+      "folder": "Startup",
+      "place": "root"
+    },
+    {
+      "api": "SHGetSpecialFolderPathW",
+      "folder": "Startup",
+      "place": "root"
+    },
+    {
+      "api": "environment",
+      "folder": "USERPROFILE",
+      "place": "root"
+    },
+    {
+      "api": "environment",
+      "folder": "HOME",
+      "place": "root"
+    },
+    {
+      "api": "environment",
+      "folder": "APPDATA",
+      "place": "root"
+    },
+    {
+      "api": "environment",
+      "folder": "LOCALAPPDATA",
+      "place": "root"
+    },
+    {
+      "api": "environment",
+      "folder": "TEMP",
+      "place": "root"
+    },
+    {
+      "api": "environment",
+      "folder": "TMP",
+      "place": "root"
+    },
+    {
+      "api": "environment",
+      "folder": "HOMEDRIVE",
+      "place": "HOST"
+    },
+    {
+      "api": "environment",
+      "folder": "HOMEPATH",
+      "place": "HOST"
+    },
+    {
+      "api": "environment",
+      "folder": "OneDrive",
+      "place": "none"
+    },
+    {
+      "api": ".NET",
+      "folder": "GetTempPath",
+      "place": "root"
+    },
+    {
+      "api": "PowerShell",
+      "folder": "$PROFILE",
+      "place": "root"
+    }
+  ]
+}
