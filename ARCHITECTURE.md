@@ -97,6 +97,9 @@ graph TD
 | Target API | Interception Layer | Virtualization Function |
 | :--- | :--- | :--- |
 | **`CreateProcessW`, `CreateProcessA`, `CreateProcessAsUserW`** | `kernelbase.dll` / `kernel32.dll` | Injects the engine into every spawned child via Microsoft Detours. Each entry point reaches `CreateProcessInternal*` on its own, so all three are hooked. The child is created frozen (`CREATE_SUSPENDED`), its mitigation policies queried from the kernel (CIG/ACG), and it is either injected with the engine build for the machine it runs as - through a Detours helper when its bitness differs (ADR-007) - or run uninjected in its own sandbox (hardened); an unverifiable policy, a failed injection or a failed resume all fail the spawn with the real OS error - see ADR-006. |
+| **`CreateProcessWithTokenW`, `CreateProcessWithLogonW`** | `advapi32.dll` | Same admission as above. The secondary-logon service creates the child, but honours `CREATE_SUSPENDED` and returns handles with full access. The caller's environment is passed on, because the service would otherwise give the child the one of the user's own profile. WebView2 starts its browser this way when the application runs as administrator. |
+| **`NtCreateKey`, `NtOpenKey`, `NtOpenKeyEx`, `NtSetValueKey`, `NtDeleteValueKey`, `NtDeleteKey`, `NtQueryValueKey`** | `ntdll.dll` | Apply the overlay to registry calls that do not pass through a `Reg*` function; Chromium's launcher module makes them. Keys of hive files an application loads for itself are left alone. While a `Reg*` hook runs, these forward. `NtRenameKey` is refused for keys of the host's hives. |
+| **`NtClose`** | `ntdll.dll` | Closes the handles the engine makes up for keys that exist only in the overlay; every other handle is forwarded after one comparison. |
 | **`RegOpenKeyExW`** | `kernelbase.dll` / `advapi32.dll` | Normalizes registry paths (`HKCU\...`, `HKLM\...`); tracks handle in `VirtualHandleTable`. |
 | **`RegCreateKeyExW`** | `kernelbase.dll` / `advapi32.dll` | Creates key in virtual overlay; registers handle in `VirtualHandleTable`. A key the host already holds is opened read-only so its data shows through; the host registry never gets a new key. The disposition reports whether the key existed in the application's view. |
 | **`RegQueryValueExW`** | `kernelbase.dll` / `advapi32.dll` | Queries virtual overlay and tombstones; falls back to host OS for unshadowed reads. Unreadable stored bytes read as absent rather than unmasking host data. |
@@ -178,11 +181,13 @@ crates/redirector/src/
 │   ├── change_counter.rs           # Shared Count of Journal Appends, Asked Before Every Read
 │   ├── enumeration.rs              # Host+Overlay Merged Listing & Per-Handle Snapshot Cache
 │   ├── handle_table.rs             # Virtual Handle Table, Key Scope & Pseudo-Handle Mapping
+│   ├── key_name.rs                 # One Name per Key: Kernel Names & HKEY_USERS Aliases
+│   ├── native.rs                   # ntdll Detour Hooks
 │   └── hooks.rs                    # Win32 (KernelBase / advapi32) Detour Hooks
 │
 ├── process/                        # Process Virtualization
 │   ├── mod.rs                      # Process module export & initialization
-│   └── hooks.rs                    # CreateProcessW / A / AsUserW Detour Hooks
+│   └── hooks.rs                    # CreateProcessW / A / AsUserW / WithTokenW / WithLogonW Detour Hooks
 │
 ├── credentials/                    # Credential Store Virtualization
 │   ├── mod.rs                      # Credentials module export & initialization

@@ -1,6 +1,7 @@
 use crate::detour::{guard_detour, hook_export, load_trampoline, try_load_trampoline};
 use crate::registry::enumeration::{HostListing, KeyView, ValueOrigin, cached_view, merge};
 use crate::registry::handle_table::{KeyScope, get_handle_table};
+use crate::registry::key_name;
 use crate::registry::store::{KeyResolution, ValueResolution, get_registry_store};
 use crate::winstr::{
     ansi_bytes_to_wide, ansi_to_string, to_ansi, to_wide, wide_bytes_to_ansi, wide_to_string,
@@ -32,12 +33,12 @@ const RRF_ZEROONFAILURE: u32 = 0x2000_0000;
 const MAX_EXPANDED_WCHARS: u32 = 32 * 1024;
 
 thread_local! {
-    static IN_REG_HOOK: Cell<bool> = const { Cell::new(false) };
+    pub(super) static IN_REG_HOOK: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Joins an open-key base path with a subkey the way the Win32 registry APIs compose them,
 /// tolerating the leading-backslash variants callers pass.
-fn resolve_full_key(base_path: &str, subkey: &str) -> String {
+pub(super) fn resolve_full_key(base_path: &str, subkey: &str) -> String {
     let sub = subkey.trim_start_matches('\\');
     if !base_path.is_empty() && !sub.is_empty() {
         format!("{base_path}\\{sub}")
@@ -66,7 +67,7 @@ fn resolve_target(hkey: HKEY, subkey: *const u16) -> Target {
 fn resolve_subkey(hkey: HKEY, subkey: &str) -> Target {
     match get_handle_table().resolve(hkey.cast()) {
         KeyScope::Tracked { path, synthetic } => Target::Resolved {
-            path: resolve_full_key(&path, subkey),
+            path: key_name::canonical(resolve_full_key(&path, subkey)),
             synthetic,
         },
         KeyScope::Untracked => Target::Untracked,
@@ -107,7 +108,7 @@ fn delete_value_virtually(api: &str, hkey: HKEY, subkey: &str, name: &str) -> i3
 ///
 /// # Safety
 /// `data` must be readable for `cb` bytes whenever it is non-null and `cb` is non-zero.
-unsafe fn value_bytes<'a>(data: *const u8, cb: u32) -> &'a [u8] {
+pub(super) unsafe fn value_bytes<'a>(data: *const u8, cb: u32) -> &'a [u8] {
     if data.is_null() || cb == 0 {
         return &[];
     }
@@ -466,7 +467,7 @@ unsafe extern "system" fn hook_reg_open_key_ex_w(
 /// own pointers.
 fn open_key_virtually(hkey: HKEY, subkey: &str, phk_result: *mut HKEY, host_open: impl Fn() -> i32) -> i32 {
     let Target::Resolved { path, synthetic } = resolve_subkey(hkey, subkey) else {
-        // An unnameable base key cannot be virtualized; a read-side open falls through to the
+        // A base key Windows cannot name is not virtualized; a read-side open falls through to the
         // host, which is the documented copy-on-write behavior for anything the overlay does
         // not shadow.
         return host_open();
@@ -559,7 +560,7 @@ unsafe extern "system" fn hook_reg_create_key_ex_w(
 /// # Why read access is enough
 /// Every write through the returned handle reaches a hooked entry point, which records it in the
 /// overlay; the host handle only serves reads of what the host already holds.
-fn host_read_access(sam_desired: u32) -> u32 {
+pub(super) fn host_read_access(sam_desired: u32) -> u32 {
     KEY_READ | (sam_desired & (KEY_WOW64_32KEY | KEY_WOW64_64KEY))
 }
 
@@ -1623,7 +1624,7 @@ unsafe fn listing_for(hkey: HKEY) -> Result<Listing, i32> {
     };
 
     let generation = store.generation();
-    let view = cached_view(hkey as usize, generation, || {
+    let view = cached_view(hkey as usize, &path, generation, || {
         // SAFETY: `hkey` is the caller's live handle; `synthetic` tells the collector there is
         // no host key behind it.
         let host = unsafe { host_listing(hkey, synthetic) };
@@ -2015,6 +2016,8 @@ unsafe fn hook_on_first_export(
 }
 
 pub fn init_hooks() {
+    super::native::init_hooks();
+
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 
     unsafe {

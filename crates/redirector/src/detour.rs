@@ -93,6 +93,27 @@ pub(crate) fn try_load_trampoline(slot: &AtomicPtr<c_void>) -> Option<*mut c_voi
     }
 }
 
+/// Whether the current thread has the storage that `thread_local!` reads.
+///
+/// # Why some have none
+/// Windows maps libraries in parallel on threads of its own, which it starts without that storage.
+/// They reach the hooked registry functions of `ntdll.dll` when the loader looks up its policy,
+/// and reading a thread-local there reads through a null pointer.
+fn has_thread_storage() -> bool {
+    let storage: *const c_void;
+    // SAFETY: reads ThreadLocalStoragePointer of the thread's own environment block, which every
+    // thread has; its place is part of the ABI compilers use for thread-locals.
+    unsafe {
+        #[cfg(target_arch = "x86_64")]
+        std::arch::asm!("mov {}, gs:[0x58]", out(reg) storage, options(nostack, readonly, preserves_flags));
+        #[cfg(target_arch = "x86")]
+        std::arch::asm!("mov {}, fs:[0x2C]", out(reg) storage, options(nostack, readonly, preserves_flags));
+        #[cfg(target_arch = "aarch64")]
+        std::arch::asm!("ldr {}, [x18, #0x58]", out(reg) storage, options(nostack, readonly, preserves_flags));
+    }
+    !storage.is_null()
+}
+
 /// Re-entrancy guard for detour hook bodies.
 ///
 /// # Why
@@ -103,7 +124,8 @@ pub(crate) fn try_load_trampoline(slot: &AtomicPtr<c_void>) -> Option<*mut c_voi
 /// the trampoline - the documented unvirtualized fallback.
 ///
 /// # Why `try_with` and a silent forward
-/// Thread-local access can fail only after thread destruction has begun, when the flag
+/// A thread without storage is one of the loader's own, whose calls are not the application's.
+/// Otherwise thread-local access can fail only after thread destruction has begun, when the flag
 /// storage no longer exists. That path is unreachable while redirect logic is live, so
 /// forwarding cannot mask a live-path bug; panicking would instead unwind across an
 /// `extern "system"` frame and abort the virtualized host application during teardown.
@@ -113,6 +135,9 @@ pub(crate) struct ReenterGuard {
 
 impl ReenterGuard {
     pub(crate) fn enter(key: &'static LocalKey<Cell<bool>>) -> Option<Self> {
+        if !has_thread_storage() {
+            return None;
+        }
         key.try_with(|flag| {
             if flag.get() {
                 None

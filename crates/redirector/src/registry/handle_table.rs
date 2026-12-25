@@ -4,6 +4,8 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use windows_sys::Win32::Foundation::HANDLE;
 
+use crate::registry::key_name;
+
 #[derive(Debug, Clone)]
 pub struct VirtualHandleEntry {
     pub path: String,
@@ -20,14 +22,15 @@ pub struct VirtualHandleEntry {
 /// hook to state its policy for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyScope {
-    /// A predefined hive pseudo-handle, or a handle the engine watched being opened.
+    /// A predefined hive pseudo-handle, a handle the engine watched being opened, or one whose
+    /// key Windows named.
     ///
     /// `synthetic` marks a handle the engine fabricated for a key that exists only in the
     /// overlay. Such a handle has no host counterpart and must never reach a real registry API.
     Tracked { path: String, synthetic: bool },
-    /// The engine never saw this handle open: it predates DLL attach, or it came from a
-    /// registry entry point this engine does not intercept. Its key identity is unknowable,
-    /// so no operation on it can be virtualized.
+    /// The engine never saw this handle open, and Windows names no machine or user key for it:
+    /// a performance-data handle, or a hive file the application loaded for itself. No operation
+    /// on it can be virtualized.
     Untracked,
 }
 
@@ -37,6 +40,7 @@ const HKEY_CURRENT_USER: u32 = 0x8000_0001;
 const HKEY_LOCAL_MACHINE: u32 = 0x8000_0002;
 const HKEY_USERS: u32 = 0x8000_0003;
 const HKEY_CURRENT_CONFIG: u32 = 0x8000_0005;
+const HKEY_CURRENT_USER_LOCAL_SETTINGS: u32 = 0x8000_0007;
 
 /// Maps a predefined pseudo-handle to its canonical hive name.
 ///
@@ -49,9 +53,16 @@ fn predefined_hive(handle: HANDLE) -> Option<&'static str> {
         HKEY_LOCAL_MACHINE => Some("HKLM"),
         HKEY_USERS => Some("HKU"),
         HKEY_CURRENT_CONFIG => Some("HKCC"),
+        HKEY_CURRENT_USER_LOCAL_SETTINGS => Some(r"HKCU\Software\Classes\Local Settings"),
         _ => None,
     }
 }
+
+// Intention: Tell a handle the engine made up from one Windows gave out by its value alone.
+// Why: Windows numbers a process's handles from zero upwards in steps of four, so none gets this
+//      high, and the predefined hive handles start above the range.
+const FIRST_SYNTHETIC: usize = 0x7000_0000;
+const PAST_SYNTHETIC: usize = 0x8000_0000;
 
 pub struct VirtualHandleTable {
     next_synthetic_id: AtomicUsize,
@@ -73,7 +84,7 @@ pub fn get_handle_table() -> &'static VirtualHandleTable {
 impl VirtualHandleTable {
     pub fn new() -> Self {
         Self {
-            next_synthetic_id: AtomicUsize::new(0x70000000),
+            next_synthetic_id: AtomicUsize::new(FIRST_SYNTHETIC),
             entries: RwLock::new(HashMap::new()),
         }
     }
@@ -119,14 +130,28 @@ impl VirtualHandleTable {
                 synthetic: false,
             };
         }
-        let map = self.entries.read();
-        match map.get(&(handle as usize)) {
-            Some(entry) => KeyScope::Tracked {
+        if let Some(entry) = self.entries.read().get(&(handle as usize)) {
+            return KeyScope::Tracked {
                 path: entry.path.clone(),
                 synthetic: entry.is_synthetic,
+            };
+        }
+        // Why it is not added to the table: a key opened behind the engine's back can be closed
+        // behind it too, and its handle value then names another key.
+        match key_name::of_handle(handle) {
+            Some(path) => KeyScope::Tracked {
+                path,
+                synthetic: false,
             },
             None => KeyScope::Untracked,
         }
+    }
+
+    /// Closes `handle` if the engine made it up, and tells whether it did.
+    ///
+    /// Why the range comes first: this runs for every handle of any kind the process closes.
+    pub(crate) fn close_synthetic(&self, handle: HANDLE) -> bool {
+        may_be_synthetic(handle) && self.close_handle(handle).is_some()
     }
 
     /// Closes and removes a handle from tracking.
@@ -137,6 +162,11 @@ impl VirtualHandleTable {
         let mut map = self.entries.write();
         map.remove(&(handle as usize))
     }
+}
+
+/// Whether the engine could have made up `handle`, told from its value alone.
+pub(crate) fn may_be_synthetic(handle: HANDLE) -> bool {
+    (FIRST_SYNTHETIC..PAST_SYNTHETIC).contains(&(handle as usize))
 }
 
 #[cfg(test)]
@@ -160,6 +190,10 @@ mod tests {
             (HKEY_LOCAL_MACHINE, "HKLM"),
             (HKEY_USERS, "HKU"),
             (HKEY_CURRENT_CONFIG, "HKCC"),
+            (
+                HKEY_CURRENT_USER_LOCAL_SETTINGS,
+                r"HKCU\Software\Classes\Local Settings",
+            ),
         ] {
             let (path, synthetic) = tracked(table.resolve(handle as HANDLE));
             assert_eq!(path, hive);

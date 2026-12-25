@@ -149,6 +149,8 @@ impl TestEnvironment {
             .output()
             .unwrap_or_else(|error| panic!("Failed to run ppm run {app}: {error}"));
         host_keys.assert_untouched();
+        // Why: a probe that crashes says nothing itself; its exit code names the reason.
+        println!("ppm run {app}: {}", output.status);
         output
     }
 

@@ -4,13 +4,14 @@ use std::cell::Cell;
 use std::ffi::{c_char, c_void};
 use std::sync::atomic::AtomicPtr;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, SetLastError};
+use windows_sys::Win32::System::Environment::{FreeEnvironmentStringsW, GetEnvironmentStringsW};
 use windows_sys::Win32::System::SystemServices::{
     PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY, PROCESS_MITIGATION_DYNAMIC_CODE_POLICY,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_SUSPENDED, CreateProcessW, GetProcessMitigationPolicy, PROCESS_INFORMATION,
-    ProcessDynamicCodePolicy, ProcessSignaturePolicy, ResumeThread, STARTUPINFOA, STARTUPINFOW,
-    TerminateProcess,
+    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetProcessMitigationPolicy,
+    PROCESS_INFORMATION, ProcessDynamicCodePolicy, ProcessSignaturePolicy, ResumeThread, STARTUPINFOA,
+    STARTUPINFOW, TerminateProcess,
 };
 
 #[allow(clippy::upper_case_acronyms)]
@@ -64,9 +65,37 @@ type FnCreateProcessAsUserW = unsafe extern "system" fn(
     LpprocessInformation,
 ) -> BOOL;
 
+type FnCreateProcessWithTokenW = unsafe extern "system" fn(
+    HANDLE,
+    u32,
+    *const u16,
+    *mut u16,
+    u32,
+    *const c_void,
+    *const u16,
+    LPSTARTUPINFOW,
+    LpprocessInformation,
+) -> BOOL;
+
+type FnCreateProcessWithLogonW = unsafe extern "system" fn(
+    *const u16,
+    *const u16,
+    *const u16,
+    u32,
+    *const u16,
+    *mut u16,
+    u32,
+    *const c_void,
+    *const u16,
+    LPSTARTUPINFOW,
+    LpprocessInformation,
+) -> BOOL;
+
 static REAL_CREATE_PROCESS_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static REAL_CREATE_PROCESS_A: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static REAL_CREATE_PROCESS_AS_USER_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+static REAL_CREATE_PROCESS_WITH_TOKEN_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+static REAL_CREATE_PROCESS_WITH_LOGON_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 /// The three outcomes of the pre-boot injection check, each with a distinct action.
 enum InjectionDecision {
@@ -377,6 +406,130 @@ unsafe extern "system" fn hook_create_process_as_user_w(
     })
 }
 
+/// A copy of this process's environment, released when dropped.
+struct OwnEnvironment(*mut u16);
+
+impl OwnEnvironment {
+    /// The error is the one Windows set, left in place for the intercepted call to report.
+    fn copy() -> Option<Self> {
+        // SAFETY: no preconditions; the block is released by `drop`.
+        let block = unsafe { GetEnvironmentStringsW() };
+        (!block.is_null()).then_some(Self(block))
+    }
+}
+
+impl Drop for OwnEnvironment {
+    fn drop(&mut self) {
+        // SAFETY: the block came from GetEnvironmentStringsW and is released once.
+        unsafe { FreeEnvironmentStringsW(self.0) };
+    }
+}
+
+/// Creates a child through the secondary-logon service and admits it.
+///
+/// # Why the environment is filled in
+/// Without one, the service gives the child the environment of the user's own profile, where the
+/// portable root's folders and variables are missing. Every other launch inherits the caller's.
+///
+/// # Safety
+/// `create` must forward the flags and environment it is given to the intercepted call, and
+/// `proc_info` must be that call's out-parameter.
+unsafe fn create_through_logon_service(
+    api: &str,
+    flags: u32,
+    env: *const c_void,
+    proc_info: LpprocessInformation,
+    create: impl Fn(u32, *const c_void) -> BOOL,
+) -> BOOL {
+    let created = if env.is_null() {
+        let Some(own) = OwnEnvironment::copy() else {
+            return FALSE;
+        };
+        create(
+            flags | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+            own.0.cast_const().cast(),
+        )
+    } else {
+        create(flags | CREATE_SUSPENDED, env)
+    };
+    if created == 0 {
+        return FALSE;
+    }
+    // SAFETY: the create succeeded with CREATE_SUSPENDED, and Windows returns handles with full
+    // access to a child of this call although a service started it.
+    unsafe { admit_frozen_child(api, proc_info, flags) }
+}
+
+/// An elevated application starts a child without its administrator rights this way; WebView2 does
+/// so for its whole browser.
+unsafe extern "system" fn hook_create_process_with_token_w(
+    token: HANDLE,
+    logon_flags: u32,
+    app_name: *const u16,
+    cmd_line: *mut u16,
+    flags: u32,
+    env: *const c_void,
+    curr_dir: *const u16,
+    startup_info: LPSTARTUPINFOW,
+    proc_info: LpprocessInformation,
+) -> BOOL {
+    let real_fn: FnCreateProcessWithTokenW =
+        unsafe { std::mem::transmute(load_trampoline(&REAL_CREATE_PROCESS_WITH_TOKEN_W)) };
+    // SAFETY: every argument but the flags and environment is forwarded verbatim.
+    let create = |flags, env| unsafe {
+        real_fn(
+            token,
+            logon_flags,
+            app_name,
+            cmd_line,
+            flags,
+            env,
+            curr_dir,
+            startup_info,
+            proc_info,
+        )
+    };
+    guard_detour!(&IN_PROC_HOOK, create(flags, env), unsafe {
+        create_through_logon_service("CreateProcessWithTokenW", flags, env, proc_info, create)
+    })
+}
+
+unsafe extern "system" fn hook_create_process_with_logon_w(
+    user: *const u16,
+    domain: *const u16,
+    password: *const u16,
+    logon_flags: u32,
+    app_name: *const u16,
+    cmd_line: *mut u16,
+    flags: u32,
+    env: *const c_void,
+    curr_dir: *const u16,
+    startup_info: LPSTARTUPINFOW,
+    proc_info: LpprocessInformation,
+) -> BOOL {
+    let real_fn: FnCreateProcessWithLogonW =
+        unsafe { std::mem::transmute(load_trampoline(&REAL_CREATE_PROCESS_WITH_LOGON_W)) };
+    // SAFETY: as in the token hook.
+    let create = |flags, env| unsafe {
+        real_fn(
+            user,
+            domain,
+            password,
+            logon_flags,
+            app_name,
+            cmd_line,
+            flags,
+            env,
+            curr_dir,
+            startup_info,
+            proc_info,
+        )
+    };
+    guard_detour!(&IN_PROC_HOOK, create(flags, env), unsafe {
+        create_through_logon_service("CreateProcessWithLogonW", flags, env, proc_info, create)
+    })
+}
+
 pub fn init_hooks() {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 
@@ -392,10 +545,8 @@ pub fn init_hooks() {
         //      makes the covered surface reviewable instead of implied.
         //
         //      Still outside this surface, by documented limitation rather than oversight:
-        //      `CreateProcessWithTokenW` / `CreateProcessWithLogonW` (the child is spawned by
-        //      the secondary-logon service, not by this process) and `ShellExecuteEx` verbs
-        //      that Explorer executes out of process - in both cases the child is not a child
-        //      of this process tree at all.
+        //      `ShellExecuteEx` verbs that Explorer executes out of process, where the caller
+        //      never holds the child's handles.
         let hooks: [(&str, &AtomicPtr<c_void>, *mut c_void); 3] = [
             (
                 "CreateProcessW",
@@ -420,6 +571,26 @@ pub fn init_hooks() {
                 .into_iter()
                 .any(|module| !module.is_null() && hook_export(module, api, slot, hook));
             if !attached {
+                tracing::warn!("{api}: hook not attached; child injection inactive for this entry point");
+            }
+        }
+
+        // The secondary-logon launches live in advapi32 alone.
+        let advapi32 = crate::host_modules::loaded(windows_sys::core::w!("advapi32.dll"));
+        let service_hooks: [(&str, &AtomicPtr<c_void>, *mut c_void); 2] = [
+            (
+                "CreateProcessWithTokenW",
+                &REAL_CREATE_PROCESS_WITH_TOKEN_W,
+                hook_create_process_with_token_w as *mut c_void,
+            ),
+            (
+                "CreateProcessWithLogonW",
+                &REAL_CREATE_PROCESS_WITH_LOGON_W,
+                hook_create_process_with_logon_w as *mut c_void,
+            ),
+        ];
+        for (api, slot, hook) in service_hooks {
+            if !hook_export(advapi32, api, slot, hook) {
                 tracing::warn!("{api}: hook not attached; child injection inactive for this entry point");
             }
         }

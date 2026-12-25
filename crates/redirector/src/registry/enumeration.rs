@@ -128,23 +128,44 @@ pub(crate) fn merge(overlay: &OverlayKeyView, host: &HostListing) -> KeyView {
 /// An application enumerates by walking indices 0..n on one open handle. Rebuilding the merge
 /// per index would be quadratic and, worse, would let a concurrent write change the listing
 /// between two indices of the same walk. The entry is dropped when the handle is closed.
-/// A cached listing and the overlay generation it was built against.
-type CachedListing = (u64, Arc<KeyView>);
+///
+/// # Why the key's path is compared too
+/// A handle closed without `RegCloseKey` leaves its entry behind, and the value may by then name
+/// another key.
+struct CachedListing {
+    path: String,
+    generation: u64,
+    view: Arc<KeyView>,
+}
 
 static VIEW_CACHE: LazyLock<Mutex<HashMap<usize, CachedListing>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Returns the cached listing for `handle`, building it with `build` when absent or stale.
-pub(crate) fn cached_view(handle: usize, generation: u64, build: impl FnOnce() -> KeyView) -> Arc<KeyView> {
+/// Returns the cached listing of the key `path` open as `handle`, building it with `build` when
+/// absent or older than the overlay's `generation`.
+pub(crate) fn cached_view(
+    handle: usize,
+    path: &str,
+    generation: u64,
+    build: impl FnOnce() -> KeyView,
+) -> Arc<KeyView> {
     let mut cache = VIEW_CACHE.lock();
-    if let Some((cached_generation, view)) = cache.get(&handle)
-        && *cached_generation == generation
+    if let Some(cached) = cache.get(&handle)
+        && cached.generation == generation
+        && cached.path == path
     {
-        return Arc::clone(view);
+        return Arc::clone(&cached.view);
     }
 
     let view = Arc::new(build());
-    cache.insert(handle, (generation, Arc::clone(&view)));
+    cache.insert(
+        handle,
+        CachedListing {
+            path: path.to_string(),
+            generation,
+            view: Arc::clone(&view),
+        },
+    );
     view
 }
 
@@ -248,19 +269,21 @@ mod tests {
         let handle = 0x9001;
         forget(handle);
 
-        let first = cached_view(handle, 7, || {
+        let first = cached_view(handle, r"HKCU\Software\App", 7, || {
             merge(&overlay(&["A"], &[]), &HostListing::default())
         });
-        let second = cached_view(handle, 7, || panic!("an unchanged generation must not rebuild"));
+        let second = cached_view(handle, r"HKCU\Software\App", 7, || {
+            panic!("an unchanged generation must not rebuild")
+        });
         assert!(Arc::ptr_eq(&first, &second));
 
-        let rebuilt = cached_view(handle, 8, || {
+        let rebuilt = cached_view(handle, r"HKCU\Software\App", 8, || {
             merge(&overlay(&["B"], &[]), &HostListing::default())
         });
         assert_eq!(rebuilt.subkeys, vec!["B"]);
 
         forget(handle);
-        let after_close = cached_view(handle, 8, || {
+        let after_close = cached_view(handle, r"HKCU\Software\App", 8, || {
             merge(&overlay(&["C"], &[]), &HostListing::default())
         });
         assert_eq!(
@@ -268,6 +291,12 @@ mod tests {
             vec!["C"],
             "closing a handle must drop its cached listing"
         );
+
+        // A handle closed behind the engine's back keeps its entry, and its value names another key.
+        let reused = cached_view(handle, r"HKCU\Software\Other", 8, || {
+            merge(&overlay(&["D"], &[]), &HostListing::default())
+        });
+        assert_eq!(reused.subkeys, vec!["D"]);
         forget(handle);
     }
 }

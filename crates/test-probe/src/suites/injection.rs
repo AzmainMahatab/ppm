@@ -11,10 +11,15 @@
 use std::env;
 use std::ptr;
 
-use windows_sys::Win32::Foundation::CloseHandle;
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_PRIVILEGE_NOT_HELD};
+use windows_sys::Win32::Security::{
+    DuplicateTokenEx, SecurityImpersonation, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_SESSIONID,
+    TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary,
+};
 use windows_sys::Win32::System::Threading::{
-    CreateProcessA, CreateProcessAsUserW, CreateProcessW, GetExitCodeProcess, INFINITE, PROCESS_INFORMATION,
-    STARTUPINFOA, STARTUPINFOW, WaitForSingleObject,
+    CreateProcessA, CreateProcessAsUserW, CreateProcessW, CreateProcessWithLogonW, CreateProcessWithTokenW,
+    GetCurrentProcess, GetExitCodeProcess, INFINITE, LOGON_NETCREDENTIALS_ONLY, OpenProcessToken,
+    PROCESS_INFORMATION, STARTUPINFOA, STARTUPINFOW, WaitForSingleObject,
 };
 
 use crate::support::{to_ansi, to_wide};
@@ -38,6 +43,8 @@ pub(crate) fn run() -> Result<(), String> {
     spawn_via_create_process_w(&child_command)?;
     spawn_via_create_process_a(&child_command)?;
     spawn_via_create_process_as_user_w(&child_command)?;
+    spawn_via_create_process_with_logon_w(&child_command)?;
+    spawn_via_create_process_with_token_w(&child_command)?;
 
     // Regression: the engine injected its own build into every child, so a child of the other
     // bitness - a 32-bit helper of a 64-bit application, or the reverse - could not load it and
@@ -185,5 +192,101 @@ fn spawn_via_create_process_as_user_w(command: &str) -> Result<(), String> {
         }
 
         assert_child_was_virtualized("CreateProcessAsUserW", &pi)
+    }
+}
+
+/// Regression: a child started through the secondary-logon service ran without the redirector.
+/// WebView2 starts its browser this way when the application runs as administrator.
+///
+/// Why these credentials work: with LOGON_NETCREDENTIALS_ONLY Windows does not check them, and the
+/// child runs as the calling user.
+fn spawn_via_create_process_with_logon_w(command: &str) -> Result<(), String> {
+    let mut command = to_wide(command);
+    let (user, domain, password) = (to_wide("nobody"), to_wide("nowhere"), to_wide("unused"));
+    // SAFETY: every string is NUL-terminated and outlives the call; the structures are live locals.
+    unsafe {
+        let mut startup: STARTUPINFOW = std::mem::zeroed();
+        startup.cb = size_of::<STARTUPINFOW>() as u32;
+        let mut child: PROCESS_INFORMATION = std::mem::zeroed();
+        let created = CreateProcessWithLogonW(
+            user.as_ptr(),
+            domain.as_ptr(),
+            password.as_ptr(),
+            LOGON_NETCREDENTIALS_ONLY,
+            ptr::null(),
+            command.as_mut_ptr(),
+            0,
+            ptr::null(),
+            ptr::null(),
+            &startup,
+            &mut child,
+        );
+        if created == 0 {
+            let error = std::io::Error::last_os_error();
+            return Err(format!(
+                "CreateProcessWithLogonW failed to spawn child test probe ({error})"
+            ));
+        }
+        assert_child_was_virtualized("CreateProcessWithLogonW", &child)
+    }
+}
+
+/// As above, with a token. Only an administrator may call it, so for anyone else Windows' refusal
+/// is the expected answer.
+fn spawn_via_create_process_with_token_w(command: &str) -> Result<(), String> {
+    let mut command = to_wide(command);
+    let mut token = ptr::null_mut();
+    // SAFETY: as above; the token is closed once.
+    unsafe {
+        // The last two are not in the documentation; without them the call is denied.
+        let access = TOKEN_QUERY
+            | TOKEN_DUPLICATE
+            | TOKEN_ASSIGN_PRIMARY
+            | TOKEN_ADJUST_DEFAULT
+            | TOKEN_ADJUST_SESSIONID;
+        if OpenProcessToken(GetCurrentProcess(), access, &mut token) == 0 {
+            return Err(format!("OpenProcessToken: {}", std::io::Error::last_os_error()));
+        }
+        // Why a copy: Windows refuses a token that is some process's primary token already.
+        let own = token;
+        let copied = DuplicateTokenEx(
+            own,
+            access,
+            ptr::null(),
+            SecurityImpersonation,
+            TokenPrimary,
+            &mut token,
+        );
+        let error = std::io::Error::last_os_error();
+        CloseHandle(own);
+        if copied == 0 {
+            return Err(format!("DuplicateTokenEx: {error}"));
+        }
+        let mut startup: STARTUPINFOW = std::mem::zeroed();
+        startup.cb = size_of::<STARTUPINFOW>() as u32;
+        let mut child: PROCESS_INFORMATION = std::mem::zeroed();
+        let created = CreateProcessWithTokenW(
+            token,
+            0,
+            ptr::null(),
+            command.as_mut_ptr(),
+            0,
+            ptr::null(),
+            ptr::null(),
+            &startup,
+            &mut child,
+        );
+        let error = std::io::Error::last_os_error();
+        CloseHandle(token);
+        if created == 0 && error.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD as i32) {
+            println!("  -> CreateProcessWithTokenW not checked: it needs administrator rights");
+            return Ok(());
+        }
+        if created == 0 {
+            return Err(format!(
+                "CreateProcessWithTokenW failed to spawn child test probe ({error})"
+            ));
+        }
+        assert_child_was_virtualized("CreateProcessWithTokenW", &child)
     }
 }

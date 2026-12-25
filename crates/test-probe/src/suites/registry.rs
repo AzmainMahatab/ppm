@@ -23,6 +23,8 @@ use windows_sys::Win32::System::Registry::{
 use crate::support::{from_wide_ptr, to_wide};
 
 mod ansi;
+mod names;
+mod native;
 
 const REG_CREATED_NEW_KEY: u32 = 1;
 const REG_OPENED_EXISTING_KEY: u32 = 2;
@@ -42,6 +44,8 @@ pub(crate) fn run() -> Result<(), String> {
     delete_tree_is_virtualized(&root)?;
     enumeration_reflects_the_boundary(&root)?;
     ansi::run(&root)?;
+    names::run(&root)?;
+    native::run(&root)?;
     // Runs last: it tombstones the whole probe subtree.
     delete_key_is_virtualized(&root)?;
 
