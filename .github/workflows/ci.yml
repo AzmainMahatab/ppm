@@ -73,7 +73,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Run Workspace Tests
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
   arm64:
     name: ARM64 Lint & Test Suite
@@ -110,4 +110,4 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Run Workspace Tests
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast

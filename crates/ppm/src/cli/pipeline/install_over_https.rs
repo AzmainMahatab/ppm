@@ -108,20 +108,27 @@ fn install_fetches_the_latest_release_over_https_and_swaps_it_in() {
     std::fs::write(app_dir.join("from-1.3.0.dll"), b"previous release").expect("previous install file");
 
     let plan = install_plan(&manifests, APP_ID, &[arch]).expect("plan");
-    run_install_cycle(
-        &trusting_the_test_server(),
-        root.path(),
-        &manifests,
-        &plan,
-        ReinstallPolicy::SkipWhenCurrent,
-    )
-    .expect("install cycle succeeds against the local release host");
+    let install = || {
+        run_install_cycle(
+            &trusting_the_test_server(),
+            root.path(),
+            &manifests,
+            &plan,
+            ReinstallPolicy::SkipWhenCurrent,
+        )
+        .expect("install cycle succeeds against the local release host");
+    };
+    install();
 
     release.assert();
     download.assert();
     // The payload folder's contents land in the target directory, replacing the previous
-    // install as a whole; the readme is removed and the declared directory created.
-    assert_eq!(entries(&app_dir), ["cache", "data", "sample.exe"]);
+    // install as a whole; the readme is removed, the declared directory created and the
+    // release recorded.
+    assert_eq!(
+        entries(&app_dir),
+        [".ppm-release.json", "cache", "data", "sample.exe"]
+    );
     assert_eq!(
         std::fs::read(app_dir.join("sample.exe")).expect("installed exe"),
         executable
@@ -141,6 +148,10 @@ fn install_fetches_the_latest_release_over_https_and_swaps_it_in() {
         entries(&root.path().join(".ppm").join("cache")),
         Vec::<String>::new()
     );
+
+    // Installing again finds the application current: the archive is still fetched only once.
+    install();
+    download.assert();
 }
 
 #[test]
