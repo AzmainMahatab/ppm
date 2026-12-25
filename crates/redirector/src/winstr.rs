@@ -18,7 +18,7 @@ pub(crate) fn wide_to_string(ptr: *const u16) -> String {
     }
 }
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use windows_sys::Win32::System::Com::CoTaskMemAlloc;
 
 #[allow(clippy::upper_case_acronyms)]
@@ -176,6 +176,20 @@ pub(crate) fn to_ansi(s: &str) -> Vec<u8> {
 pub(crate) fn path_to_wide(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
     path.as_os_str().encode_wide().chain(std::iter::once(0)).collect()
+}
+
+/// Decodes a NUL-terminated UTF-16 path losslessly, the inverse of [`path_to_wide`].
+///
+/// # Safety
+/// `ptr` must point to a valid NUL-terminated UTF-16 sequence.
+pub(crate) unsafe fn wide_to_path(ptr: *const u16) -> PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    // SAFETY: the caller guarantees a terminator, so every unit up to it is readable.
+    let units = unsafe {
+        let length = (0..).take_while(|&index| *ptr.add(index) != 0).count();
+        std::slice::from_raw_parts(ptr, length)
+    };
+    PathBuf::from(std::ffi::OsString::from_wide(units))
 }
 
 /// Copies `w_str` (including its NUL terminator) into a COM-task-allocated buffer.

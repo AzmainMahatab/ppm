@@ -1,4 +1,4 @@
-use crate::winstr::{path_to_wide, to_wide};
+use crate::winstr::to_wide;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use tracing_appender::non_blocking::WorkerGuard;
@@ -13,17 +13,8 @@ pub struct PathConfig {
     pub credentials_json: PathBuf,
     pub logs_dir: PathBuf,
 
-    // Canonical Portable Profile Paths
+    /// The portable user profile, `<root>/Home`.
     pub user_profile: PathBuf,
-    pub local_appdata: PathBuf,
-    pub roaming_appdata: PathBuf,
-    pub documents: PathBuf,
-
-    // Pre-encoded Wide Strings for Win32 Fast Matching & Return
-    pub user_profile_w: Vec<u16>,
-    pub local_appdata_w: Vec<u16>,
-    pub roaming_appdata_w: Vec<u16>,
-    pub documents_w: Vec<u16>,
 }
 
 /// Environment variable holding a `tracing` filter directive for `redirector.<date>.log`.
@@ -49,21 +40,8 @@ fn build_paths() -> PathConfig {
     let credentials_json = system_dir.join("credentials.json");
 
     let user_profile = root.join("Home");
-    let local_appdata = user_profile.join("AppData").join("Local");
-    let roaming_appdata = user_profile.join("AppData").join("Roaming");
-    let documents = user_profile.join("Documents");
-
-    ensure_dir(&local_appdata);
-    ensure_dir(&roaming_appdata);
-    ensure_dir(&documents);
-
-    // wide strings are encoded from the canonical PathBufs below
 
     PathConfig {
-        user_profile_w: path_to_wide(&user_profile),
-        local_appdata_w: path_to_wide(&local_appdata),
-        roaming_appdata_w: path_to_wide(&roaming_appdata),
-        documents_w: path_to_wide(&documents),
         root,
         ppm_dir,
         system_dir,
@@ -71,9 +49,6 @@ fn build_paths() -> PathConfig {
         credentials_json,
         logs_dir,
         user_profile,
-        local_appdata,
-        roaming_appdata,
-        documents,
     }
 }
 

@@ -61,6 +61,8 @@ pub struct AppDefinition {
     pub executable: RelativePath,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supported_arch: Option<Vec<CpuArch>>,
+    /// Arguments passed before the user's own. The `{root}`, `{home}` and `{arch}` templates
+    /// expand as they do in `env`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_args: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]

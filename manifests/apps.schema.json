@@ -25,6 +25,7 @@
       "type": "object",
       "properties": {
         "default_args": {
+          "description": "Arguments passed before the user's own. The `{root}`, `{home}` and `{arch}` templates\nexpand as they do in `env`.",
           "type": [
             "array",
             "null"

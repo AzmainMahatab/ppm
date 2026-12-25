@@ -6,10 +6,17 @@ use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::os::windows::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 type EnvironmentOverrides = [(String, String)];
+
+/// Inherited variables that name the host user's own folders and have no portable counterpart.
+///
+/// # Why they are dropped
+/// The OneDrive client sets them for the folders it syncs on this PC. An application that finds
+/// one saves its files there, which is the host user's cloud storage.
+const HOST_FOLDER_VARIABLES: [&str; 3] = ["ONEDRIVE", "ONEDRIVECONSUMER", "ONEDRIVECOMMERCIAL"];
 
 // Intention: Merge app-specific overrides into an explicit child environment.
 // Why: Edition 2024 makes mutating the parent process environment unsafe and racy; handing the
@@ -43,7 +50,10 @@ fn merge_child_environment(
 ) -> Vec<(String, String)> {
     let override_keys: HashSet<String> = overrides.iter().map(|(key, _)| key.to_uppercase()).collect();
 
-    let inherited = inherited.filter(|(key, _)| !override_keys.contains(&key.to_uppercase()));
+    let inherited = inherited.filter(|(key, _)| {
+        let key = key.to_uppercase();
+        !override_keys.contains(&key) && !HOST_FOLDER_VARIABLES.contains(&key.as_str())
+    });
 
     let mut merged: Vec<(String, String)> = inherited.collect();
     merged.extend(overrides.iter().cloned());
@@ -103,22 +113,15 @@ pub fn run_app(root: &Path, app_name_or_path: &str, user_args: &[String]) -> Res
         );
     }
 
-    // 2. Setup Canonical Portable User Profile (%USERPROFILE%, %HOME%, %LOCALAPPDATA%, %APPDATA%)
+    // 2. Set up the portable user profile
     let home_dir = root.join("Home");
-    let local_appdata = home_dir.join("AppData").join("Local");
-    let roaming_appdata = home_dir.join("AppData").join("Roaming");
-    let webview_data = home_dir.join("AppData").join("WebViewData");
-    let documents_dir = home_dir.join("Documents");
-
-    fs::create_dir_all(&local_appdata)?;
-    fs::create_dir_all(&roaming_appdata)?;
-    fs::create_dir_all(&webview_data)?;
-    fs::create_dir_all(&documents_dir)?;
+    let profile = PortableProfile::new(&home_dir);
+    profile.create_folders()?;
 
     // Env precedence (highest wins):
-    //   1. Portable core vars (USERPROFILE, HOME, LOCALAPPDATA, APPDATA, PPM_ROOT,
-    //      PPM_APP_NAME) - these *are* the isolation boundary; a manifest redefinition
-    //      would silently break virtualization, so they shield against all config.
+    //   1. Portable core vars (the profile's, PPM_ROOT, PPM_APP_NAME) - these *are* the
+    //      isolation boundary; a manifest redefinition would silently break virtualization,
+    //      so they shield against all config.
     //   2. The launching app's `env` - specific beats general.
     //   3. `global_env` from every manifest entry - injected on any launch so an engine
     //      entry (e.g. webview2) can provision its SDK vars from its own block.
@@ -135,11 +138,8 @@ pub fn run_app(root: &Path, app_name_or_path: &str, user_args: &[String]) -> Res
         }
     }
 
+    overrides.extend(profile.variables());
     overrides.extend([
-        ("USERPROFILE".to_string(), path_to_env_value(&home_dir)),
-        ("HOME".to_string(), path_to_env_value(&home_dir)),
-        ("LOCALAPPDATA".to_string(), path_to_env_value(&local_appdata)),
-        ("APPDATA".to_string(), path_to_env_value(&roaming_appdata)),
         ("PPM_ROOT".to_string(), path_to_env_value(root)),
         // Intention: Identify the virtualized app to the redirector so the child's process
         // identity (AUMID) is derived dynamically - see redirector shell::init_hooks.
@@ -150,10 +150,11 @@ pub fn run_app(root: &Path, app_name_or_path: &str, user_args: &[String]) -> Res
     let child_environment = build_child_environment(&overrides);
 
     // 3. Prepare arguments
-    let mut final_args = Vec::new();
-    if let Some(def_args) = default_args {
-        final_args.extend(def_args);
-    }
+    let mut final_args: Vec<String> = default_args
+        .iter()
+        .flatten()
+        .map(|argument| expand(argument))
+        .collect();
     final_args.extend(user_args.to_vec());
 
     // 4. Launch with the engine for the application's machine injected
@@ -170,6 +171,69 @@ pub fn run_app(root: &Path, app_name_or_path: &str, user_args: &[String]) -> Res
 
 fn path_to_env_value(path: &Path) -> String {
     path.to_string_lossy().into_owned()
+}
+
+/// The user profile an application sees: its folders under `<root>/Home`, and every standard
+/// variable that names one of them.
+struct PortableProfile<'a> {
+    home: &'a Path,
+    local_appdata: PathBuf,
+    roaming_appdata: PathBuf,
+    temp: PathBuf,
+}
+
+impl<'a> PortableProfile<'a> {
+    fn new(home: &'a Path) -> Self {
+        let local_appdata = home.join("AppData").join("Local");
+        Self {
+            home,
+            roaming_appdata: home.join("AppData").join("Roaming"),
+            temp: local_appdata.join("Temp"),
+            local_appdata,
+        }
+    }
+
+    fn create_folders(&self) -> Result<()> {
+        let webview_data = self.home.join("AppData").join("WebViewData");
+        let documents = self.home.join("Documents");
+        for folder in [&self.temp, &self.roaming_appdata, &webview_data, &documents] {
+            fs::create_dir_all(folder)
+                .with_context(|| format!("Failed to create profile folder '{}'", folder.display()))?;
+        }
+        Ok(())
+    }
+
+    fn variables(&self) -> Vec<(String, String)> {
+        let (drive, path) = self.split_at_drive();
+        [
+            ("USERPROFILE", path_to_env_value(self.home)),
+            ("HOME", path_to_env_value(self.home)),
+            ("HOMEDRIVE", drive),
+            ("HOMEPATH", path),
+            ("LOCALAPPDATA", path_to_env_value(&self.local_appdata)),
+            ("APPDATA", path_to_env_value(&self.roaming_appdata)),
+            ("TEMP", path_to_env_value(&self.temp)),
+            ("TMP", path_to_env_value(&self.temp)),
+        ]
+        .map(|(key, value)| (key.to_string(), value))
+        .to_vec()
+    }
+
+    /// Splits the profile path into the `%HOMEDRIVE%` and `%HOMEPATH%` pair, which programs join
+    /// back together. On a network share the drive part is the share itself.
+    ///
+    /// # Ex
+    /// `E:\Portable\Home` -> (`E:`, `\Portable\Home`)
+    fn split_at_drive(&self) -> (String, String) {
+        let mut components = self.home.components();
+        match components.next() {
+            Some(Component::Prefix(prefix)) => (
+                prefix.as_os_str().to_string_lossy().into_owned(),
+                path_to_env_value(components.as_path()),
+            ),
+            _ => (String::new(), path_to_env_value(self.home)),
+        }
+    }
 }
 
 struct ResolvedApp {
@@ -195,7 +259,7 @@ fn resolve_executable_path(root: &Path, raw_path: &Path) -> std::path::PathBuf {
     }
 }
 
-/// Produces the value-expander for manifest env templates: `{root}`, `{home}`, `{arch}`.
+/// Produces the expander for the templates manifest values may use: `{root}`, `{home}`, `{arch}`.
 fn expand_templates<'a>(root: &Path, home_dir: &Path, arch: CpuArch) -> impl Fn(&str) -> String + 'a {
     let root_s = root.to_string_lossy().into_owned();
     let home_s = home_dir.to_string_lossy().into_owned();
@@ -589,6 +653,37 @@ mod tests {
                 ("KEEP".to_string(), "1".to_string()),
                 ("path".to_string(), "portable".to_string())
             ]
+        );
+    }
+
+    #[test]
+    fn the_hosts_onedrive_folders_do_not_reach_the_application() {
+        let inherited = [
+            ("OneDrive".to_string(), r"C:\Users\Ann\OneDrive".to_string()),
+            (
+                "OneDriveConsumer".to_string(),
+                r"C:\Users\Ann\OneDrive".to_string(),
+            ),
+            ("KEEP".to_string(), "1".to_string()),
+        ];
+
+        assert_eq!(
+            merge_child_environment(inherited.into_iter(), &[]),
+            vec![("KEEP".to_string(), "1".to_string())]
+        );
+    }
+
+    #[test]
+    fn home_drive_and_path_join_back_to_the_portable_home() {
+        let split = |home: &str| PortableProfile::new(Path::new(home)).split_at_drive();
+
+        assert_eq!(
+            split(r"E:\Portable\Home"),
+            ("E:".to_string(), r"\Portable\Home".to_string())
+        );
+        assert_eq!(
+            split(r"\\nas\apps\Portable\Home"),
+            (r"\\nas\apps".to_string(), r"\Portable\Home".to_string())
         );
     }
 

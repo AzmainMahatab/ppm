@@ -1,118 +1,205 @@
-//! Shell known-folder redirection boundary verification.
+//! Per-user folder boundary verification: every API family an application can ask for a user
+//! folder must name the same place under the portable `Home`, and the folder must exist.
 
+use std::path::{Path, PathBuf};
 use std::ptr;
 
-use windows_sys::Win32::Foundation::S_OK;
+use windows_sys::Win32::Foundation::{HWND, S_OK};
+use windows_sys::Win32::Storage::FileSystem::GetTempPathW;
 use windows_sys::Win32::System::Com::CoTaskMemFree;
-use windows_sys::Win32::UI::Shell::{SHGetFolderPathW, SHGetKnownFolderPath};
+use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
+use windows_sys::Win32::UI::Shell::{
+    CSIDL_APPDATA, CSIDL_COMMON_APPDATA, CSIDL_DESKTOPDIRECTORY, CSIDL_LOCAL_APPDATA, CSIDL_PERSONAL,
+    CSIDL_PROFILE, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData,
+    FOLDERID_LocalAppDataLow, FOLDERID_Pictures, FOLDERID_Profile, FOLDERID_ProgramData,
+    FOLDERID_RoamingAppData, FOLDERID_SavedGames, SHGetFolderLocation, SHGetFolderPathA, SHGetFolderPathW,
+    SHGetKnownFolderIDList, SHGetKnownFolderPath, SHGetPathFromIDListW, SHGetSpecialFolderLocation,
+    SHGetSpecialFolderPathA, SHGetSpecialFolderPathW,
+};
 use windows_sys::core::GUID;
 
-use crate::support::from_wide_ptr;
+use crate::support::{from_wide_ptr, to_ansi};
 
-const FOLDERID_PROFILE: GUID = GUID {
-    data1: 0x5e6c858f,
-    data2: 0x0e22,
-    data3: 0x4760,
-    data4: [0x9a, 0xfe, 0xea, 0x33, 0x17, 0xb6, 0x71, 0x73],
-};
+const MAX_PATH_CHARS: usize = 260;
+const NO_WINDOW: HWND = ptr::null_mut();
 
-const FOLDERID_LOCAL_APP_DATA: GUID = GUID {
-    data1: 0xf1b32785,
-    data2: 0x6fba,
-    data3: 0x4fcf,
-    data4: [0x9d, 0x55, 0x7b, 0x8e, 0x7f, 0x15, 0x70, 0x91],
-};
+/// Known folders and their place in a user profile, as Windows documents their defaults.
+const KNOWN_FOLDERS: [(&str, GUID, &str); 9] = [
+    ("Profile", FOLDERID_Profile, ""),
+    ("LocalAppData", FOLDERID_LocalAppData, r"AppData\Local"),
+    ("LocalAppDataLow", FOLDERID_LocalAppDataLow, r"AppData\LocalLow"),
+    ("RoamingAppData", FOLDERID_RoamingAppData, r"AppData\Roaming"),
+    ("Documents", FOLDERID_Documents, "Documents"),
+    ("Desktop", FOLDERID_Desktop, "Desktop"),
+    ("Downloads", FOLDERID_Downloads, "Downloads"),
+    ("Pictures", FOLDERID_Pictures, "Pictures"),
+    ("SavedGames", FOLDERID_SavedGames, "Saved Games"),
+];
 
-const FOLDERID_ROAMING_APP_DATA: GUID = GUID {
-    data1: 0x3eb68528,
-    data2: 0x012f,
-    data3: 0x4761,
-    data4: [0xb2, 0xde, 0x46, 0x54, 0x79, 0xe0, 0x70, 0x23],
-};
-
-const FOLDERID_DOCUMENTS: GUID = GUID {
-    data1: 0xfdd39ad0,
-    data2: 0x238f,
-    data3: 0x46af,
-    data4: [0xad, 0xb4, 0x6c, 0x85, 0x48, 0x03, 0x69, 0xc7],
-};
-
-// CSIDL_LOCAL_APPDATA - the legacy SHGetFolderPathW selector for the same folder.
-const CSIDL_LOCAL_APPDATA: i32 = 0x001c;
+/// The same for the older CSIDL numbers, which have no value for the newer folders.
+const CSIDL_FOLDERS: [(&str, u32, &str); 5] = [
+    ("PROFILE", CSIDL_PROFILE, ""),
+    ("LOCAL_APPDATA", CSIDL_LOCAL_APPDATA, r"AppData\Local"),
+    ("APPDATA", CSIDL_APPDATA, r"AppData\Roaming"),
+    ("PERSONAL", CSIDL_PERSONAL, "Documents"),
+    ("DESKTOPDIRECTORY", CSIDL_DESKTOPDIRECTORY, "Desktop"),
+];
 
 pub(crate) fn run() -> Result<(), String> {
     println!("[SUITE 2/5] Shell Paths Boundary...");
+    let root = std::env::var("PPM_ROOT").map_err(|error| format!("PPM_ROOT: {error}"))?;
+    let home = Path::new(&root).join("Home");
 
-    verify_known_folder(&FOLDERID_PROFILE, "FOLDERID_Profile", "Home")?;
-    verify_known_folder(
-        &FOLDERID_LOCAL_APP_DATA,
-        "FOLDERID_LocalAppData",
-        "Home/AppData/Local",
-    )?;
-    verify_known_folder(
-        &FOLDERID_ROAMING_APP_DATA,
-        "FOLDERID_RoamingAppData",
-        "Home/AppData/Roaming",
-    )?;
-    verify_known_folder(&FOLDERID_DOCUMENTS, "FOLDERID_Documents", "Home/Documents")?;
-    verify_sh_get_folder_path_w()?;
+    for (name, id, place) in KNOWN_FOLDERS {
+        let expected = folder_under(&home, place);
+        expect_folder("SHGetKnownFolderPath", name, known_folder_path(&id)?, &expected)?;
+        // The desktop's item list is the root of the shell namespace, which has no path.
+        if name != "Desktop" {
+            let listed =
+                path_of_item_list(|list| unsafe { SHGetKnownFolderIDList(&id, 0, ptr::null_mut(), list) })?;
+            expect_folder("SHGetKnownFolderIDList", name, listed, &expected)?;
+        }
+    }
+    for (name, csidl, place) in CSIDL_FOLDERS {
+        verify_csidl(name, csidl as i32, &folder_under(&home, place))?;
+    }
+    verify_temporary_folder(&home)?;
+    verify_machine_folders_stay()?;
 
     println!("  -> Shell Paths Boundary PASSED!");
     Ok(())
 }
 
-/// Asserts that a known folder resolves under the virtualized profile location.
-fn verify_known_folder(folder: &GUID, label: &str, expected_tail: &str) -> Result<(), String> {
-    unsafe {
-        let mut path_out: *mut u16 = ptr::null_mut();
-        let hr = SHGetKnownFolderPath(folder, 0, ptr::null_mut(), &mut path_out);
-        if hr != S_OK || path_out.is_null() {
-            return Err(format!(
-                "SHGetKnownFolderPath({label}) failed with HRESULT 0x{hr:08X}"
-            ));
-        }
+fn folder_under(home: &Path, place: &str) -> PathBuf {
+    home.join(place).components().collect()
+}
 
-        let folder_path = from_wide_ptr(path_out);
-        CoTaskMemFree(path_out.cast());
-        println!("  -> Resolved {label}: '{folder_path}'");
-
-        if !folder_path.replace('\\', "/").contains(expected_tail) {
-            return Err(format!(
-                "{label} was not redirected under '{expected_tail}': '{folder_path}'"
-            ));
-        }
+fn expect_folder(api: &str, name: &str, actual: String, expected: &Path) -> Result<(), String> {
+    if Path::new(&actual) != expected {
+        return Err(format!(
+            "{api}({name}) named '{actual}' instead of '{}'",
+            expected.display()
+        ));
     }
-
+    if !expected.is_dir() {
+        return Err(format!("{api}({name}) named '{actual}', which does not exist"));
+    }
+    println!("  -> {api}({name}): '{actual}'");
     Ok(())
 }
 
-/// Exercises the legacy SHGetFolderPathW hook path (CSIDL selectors), which the
-/// SHGetKnownFolderPath checks above do not reach.
-fn verify_sh_get_folder_path_w() -> Result<(), String> {
+fn known_folder_path(id: &GUID) -> Result<String, String> {
+    let mut path_out: *mut u16 = ptr::null_mut();
+    // SAFETY: `path_out` receives a CoTaskMem string that is read and then freed here.
     unsafe {
-        let mut buf = [0u16; 260];
-        let hr = SHGetFolderPathW(
-            ptr::null_mut(),
-            CSIDL_LOCAL_APPDATA,
-            ptr::null_mut(),
-            0,
-            buf.as_mut_ptr(),
-        );
+        let hr = SHGetKnownFolderPath(id, 0, ptr::null_mut(), &mut path_out);
+        if hr != S_OK || path_out.is_null() {
+            return Err(format!("SHGetKnownFolderPath failed with HRESULT 0x{hr:08X}"));
+        }
+        let path = from_wide_ptr(path_out);
+        CoTaskMemFree(path_out.cast());
+        Ok(path)
+    }
+}
+
+/// Runs `query`, which fills an item list, and returns the file-system path the list names.
+fn path_of_item_list(query: impl FnOnce(*mut *mut ITEMIDLIST) -> i32) -> Result<String, String> {
+    let mut list: *mut ITEMIDLIST = ptr::null_mut();
+    let hr = query(&mut list);
+    if hr != S_OK || list.is_null() {
+        return Err(format!("the item list query failed with HRESULT 0x{hr:08X}"));
+    }
+    let mut buffer = [0u16; MAX_PATH_CHARS];
+    // SAFETY: `list` is a live shell allocation freed here; the buffer has the documented size.
+    unsafe {
+        let named = SHGetPathFromIDListW(list, buffer.as_mut_ptr());
+        CoTaskMemFree(list.cast());
+        if named == 0 {
+            return Err("the item list names no file-system path".to_string());
+        }
+        Ok(from_wide_ptr(buffer.as_ptr()))
+    }
+}
+
+fn verify_csidl(name: &str, csidl: i32, expected: &Path) -> Result<(), String> {
+    let mut wide = [0u16; MAX_PATH_CHARS];
+    let mut ansi = [0u8; MAX_PATH_CHARS];
+    // SAFETY: every buffer has the MAX_PATH size these APIs document, and is NUL-terminated by a
+    // successful call.
+    unsafe {
+        let hr = SHGetFolderPathW(NO_WINDOW, csidl, ptr::null_mut(), 0, wide.as_mut_ptr());
         if hr != S_OK {
-            return Err(format!(
-                "SHGetFolderPathW(CSIDL_LOCAL_APPDATA) failed: 0x{hr:08X}"
-            ));
+            return Err(format!("SHGetFolderPathW({name}) failed: 0x{hr:08X}"));
         }
+        expect_folder("SHGetFolderPathW", name, from_wide_ptr(wide.as_ptr()), expected)?;
 
-        let folder_path = from_wide_ptr(buf.as_ptr());
-        println!("  -> Resolved CSIDL_LOCAL_APPDATA: '{folder_path}'");
-
-        if !folder_path.replace('\\', "/").contains("Home/AppData/Local") {
-            return Err(format!(
-                "CSIDL_LOCAL_APPDATA was not redirected under Home/AppData/Local: '{folder_path}'"
-            ));
+        if SHGetSpecialFolderPathW(NO_WINDOW, wide.as_mut_ptr(), csidl, 0) == 0 {
+            return Err(format!("SHGetSpecialFolderPathW({name}) failed"));
         }
+        expect_folder(
+            "SHGetSpecialFolderPathW",
+            name,
+            from_wide_ptr(wide.as_ptr()),
+            expected,
+        )?;
+
+        let hr = SHGetFolderPathA(NO_WINDOW, csidl, ptr::null_mut(), 0, ansi.as_mut_ptr());
+        if hr != S_OK {
+            return Err(format!("SHGetFolderPathA({name}) failed: 0x{hr:08X}"));
+        }
+        expect_ansi("SHGetFolderPathA", name, &ansi, expected)?;
+        if SHGetSpecialFolderPathA(NO_WINDOW, ansi.as_mut_ptr(), csidl, 0) == 0 {
+            return Err(format!("SHGetSpecialFolderPathA({name}) failed"));
+        }
+        expect_ansi("SHGetSpecialFolderPathA", name, &ansi, expected)?;
     }
 
+    let located =
+        path_of_item_list(|list| unsafe { SHGetFolderLocation(NO_WINDOW, csidl, ptr::null_mut(), 0, list) })?;
+    expect_folder("SHGetFolderLocation", name, located, expected)?;
+    let located = path_of_item_list(|list| unsafe { SHGetSpecialFolderLocation(NO_WINDOW, csidl, list) })?;
+    expect_folder("SHGetSpecialFolderLocation", name, located, expected)
+}
+
+fn expect_ansi(api: &str, name: &str, actual: &[u8], expected: &Path) -> Result<(), String> {
+    let Some(expected_ansi) = to_ansi(&expected.to_string_lossy()) else {
+        println!("  -> {api}({name}): skipped, the root path has no exact ANSI form");
+        return Ok(());
+    };
+    if !actual.starts_with(&expected_ansi) {
+        return Err(format!("{api}({name}) did not name '{}'", expected.display()));
+    }
+    println!("  -> {api}({name}): '{}'", expected.display());
     Ok(())
+}
+
+fn verify_temporary_folder(home: &Path) -> Result<(), String> {
+    let mut buffer = [0u16; MAX_PATH_CHARS + 1];
+    // SAFETY: the buffer has the length passed, the documented maximum for this API.
+    let length = unsafe { GetTempPathW(buffer.len() as u32, buffer.as_mut_ptr()) };
+    if length == 0 {
+        return Err(format!("GetTempPathW: {}", std::io::Error::last_os_error()));
+    }
+    // SAFETY: a successful call leaves a NUL-terminated path.
+    let path = unsafe { from_wide_ptr(buffer.as_ptr()) };
+    let expected = home.join(r"AppData\Local\Temp");
+    expect_folder(
+        "GetTempPathW",
+        "Temp",
+        path.trim_end_matches('\\').to_string(),
+        &expected,
+    )
+}
+
+/// Folders shared by every user of the PC are not part of the profile and keep their host path.
+fn verify_machine_folders_stay() -> Result<(), String> {
+    let machine = std::env::var("ProgramData").map_err(|error| format!("ProgramData: {error}"))?;
+    let machine = Path::new(&machine);
+    expect_folder(
+        "SHGetKnownFolderPath",
+        "ProgramData",
+        known_folder_path(&FOLDERID_ProgramData)?,
+        machine,
+    )?;
+    verify_csidl("COMMON_APPDATA", CSIDL_COMMON_APPDATA as i32, machine)
 }
