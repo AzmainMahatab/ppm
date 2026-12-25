@@ -1,3 +1,4 @@
+use ppm::core::arch::CpuArch;
 use ppm::core::config::{PackageConfig, PackageKind, PostInstallConfig};
 use ppm::core::relpath::RelativePath;
 use ppm::package::extractor::extract_package;
@@ -23,12 +24,13 @@ fn test_zip_extraction_with_real_fixture() {
     let fixture_path = find_fixture_path("sample_files_dirs.zip");
     let temp_dir = tempfile::tempdir().expect("Failed to create tempdir");
     let dest_dir = temp_dir.path().join("extracted_zip");
+    let executable = relative("file0.txt");
 
     let config = PackageConfig {
         kind: PackageKind::Zip,
         extract_subpath: None,
     };
-    let res = extract_package(&fixture_path, &config, &dest_dir);
+    let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
     assert!(res.is_ok(), "Zip extraction must succeed: {res:?}");
 
     assert!(dest_dir.is_dir());
@@ -41,12 +43,13 @@ fn test_sevenz_extraction_with_real_fixture() {
     let fixture_path = find_fixture_path("sample_lzma2.7z");
     let temp_dir = tempfile::tempdir().expect("Failed to create tempdir");
     let dest_dir = temp_dir.path().join("extracted_7z");
+    let executable = relative("decompress.exe");
 
     let config = PackageConfig {
         kind: PackageKind::SevenZ,
         extract_subpath: None,
     };
-    let res = extract_package(&fixture_path, &config, &dest_dir);
+    let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
     assert!(res.is_ok(), "7-Zip extraction must succeed: {res:?}");
 
     assert!(dest_dir.is_dir());
@@ -59,12 +62,13 @@ fn test_cab_pure_rust_extraction_with_real_fixture() {
     let fixture_path = find_fixture_path("sample_vcredis.cab");
     let temp_dir = tempfile::tempdir().expect("Failed to create tempdir");
     let dest_dir = temp_dir.path().join("extracted_cab");
+    let executable = relative("FL_msdia71_dll_2_____X86.3643236F_FC70_11D3_A536_0090278A1BB8");
 
     let config = PackageConfig {
         kind: PackageKind::Cab,
         extract_subpath: None,
     };
-    let res = extract_package(&fixture_path, &config, &dest_dir);
+    let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
     assert!(res.is_ok(), "CAB pure Rust extraction must succeed: {res:?}");
 
     assert!(dest_dir.is_dir());
@@ -77,12 +81,13 @@ fn test_msi_embedded_pure_rust_extraction_with_real_fixture() {
     let fixture_path = find_fixture_path("sample_embedded.msi");
     let temp_dir = tempfile::tempdir().expect("Failed to create tempdir");
     let dest_dir = temp_dir.path().join("extracted_msi_embedded");
+    let executable = relative("Logo.ico");
 
     let config = PackageConfig {
         kind: PackageKind::Msi,
         extract_subpath: None,
     };
-    let res = extract_package(&fixture_path, &config, &dest_dir);
+    let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
     assert!(
         res.is_ok(),
         "MSI embedded pure Rust extraction must succeed: {res:?}"
@@ -122,7 +127,14 @@ fn msi_extraction_reads_only_the_cabinets_its_media_table_names() {
         kind: PackageKind::Msi,
         extract_subpath: None,
     };
-    extract_package(&package_dir.join("msi_with_external_cab.msi"), &config, &dest_dir).expect("extraction");
+    extract_package(
+        &package_dir.join("msi_with_external_cab.msi"),
+        &config,
+        &relative("create_msi_with_external_cab.wxs"),
+        CpuArch::X64,
+        &dest_dir,
+    )
+    .expect("extraction");
 
     let installed: Vec<String> = fs::read_dir(&dest_dir)
         .unwrap()
@@ -136,12 +148,13 @@ fn test_msi_external_cab_pure_rust_extraction_with_real_fixture() {
     let fixture_path = find_fixture_path("msi_with_external_cab.msi");
     let temp_dir = tempfile::tempdir().expect("Failed to create tempdir");
     let dest_dir = temp_dir.path().join("extracted_msi_external");
+    let executable = relative("create_msi_with_external_cab.wxs");
 
     let config = PackageConfig {
         kind: PackageKind::Msi,
         extract_subpath: None,
     };
-    let res = extract_package(&fixture_path, &config, &dest_dir);
+    let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
     assert!(
         res.is_ok(),
         "MSI external cab pure Rust extraction must succeed: {res:?}"
@@ -153,9 +166,9 @@ fn test_msi_external_cab_pure_rust_extraction_with_real_fixture() {
 }
 
 #[test]
-fn test_binary_package_deployment() {
+fn a_binary_package_installs_under_its_declared_executable_name() {
     let temp_dir = tempfile::tempdir().expect("Failed to create tempdir");
-    let bin_path = temp_dir.path().join("standalone_utility.exe");
+    let bin_path = temp_dir.path().join("utility_x64_1.2.3.exe");
     let dest_dir = temp_dir.path().join("installed_bin");
 
     let binary_bytes = b"MZ\x90\x00_standalone_utility_raw_bytes";
@@ -165,10 +178,16 @@ fn test_binary_package_deployment() {
         kind: PackageKind::Binary,
         extract_subpath: None,
     };
-    let res = extract_package(&bin_path, &config, &dest_dir);
+    let res = extract_package(
+        &bin_path,
+        &config,
+        &relative("bin/utility.exe"),
+        CpuArch::X64,
+        &dest_dir,
+    );
     assert!(res.is_ok(), "Binary package deployment must succeed: {res:?}");
 
-    let installed_file = dest_dir.join("standalone_utility.exe");
+    let installed_file = dest_dir.join("bin").join("utility.exe");
     assert!(installed_file.is_file());
     assert_eq!(fs::read(&installed_file).unwrap(), binary_bytes);
 }
@@ -185,7 +204,13 @@ fn test_staging_directory_raii_cleanup_on_failure() {
         extract_subpath: None,
     };
 
-    let res = extract_package(&invalid_file, &config, &dest_dir);
+    let res = extract_package(
+        &invalid_file,
+        &config,
+        &relative("app.exe"),
+        CpuArch::X64,
+        &dest_dir,
+    );
     assert!(res.is_err(), "Corrupted package extraction must fail");
 
     // The staging directory is a sibling of the destination and must not survive the failure.
@@ -209,13 +234,13 @@ fn reinstall_removes_files_the_new_release_no_longer_ships() {
     // A first release carrying a module that the second one drops.
     let first = temp_dir.path().join("first.zip");
     write_zip(&first, &[("app.exe", b"v1"), ("legacy_module.dll", b"obsolete")]);
-    extract_package(&first, &config, &dest_dir).expect("first install");
+    extract_package(&first, &config, &relative("app.exe"), CpuArch::X64, &dest_dir).expect("first install");
     assert!(dest_dir.join("legacy_module.dll").is_file());
 
     // The second release ships only the executable.
     let second = temp_dir.path().join("second.zip");
     write_zip(&second, &[("app.exe", b"v2")]);
-    extract_package(&second, &config, &dest_dir).expect("reinstall");
+    extract_package(&second, &config, &relative("app.exe"), CpuArch::X64, &dest_dir).expect("reinstall");
 
     assert_eq!(
         fs::read(dest_dir.join("app.exe")).unwrap(),
@@ -226,6 +251,29 @@ fn reinstall_removes_files_the_new_release_no_longer_ships() {
         !dest_dir.join("legacy_module.dll").exists(),
         "a file the new release no longer ships must not survive the update"
     );
+}
+
+/// Regression: a package whose executable was renamed upstream installed and reported success,
+/// replacing a working version with one that could not be run.
+#[test]
+fn a_payload_without_the_declared_executable_leaves_the_previous_install_in_place() {
+    let temp_dir = tempfile::tempdir().expect("tempdir");
+    let dest_dir = temp_dir.path().join("Apps").join("x64").join("DemoApp");
+    fs::create_dir_all(&dest_dir).unwrap();
+    fs::write(dest_dir.join("app.exe"), b"v1").unwrap();
+
+    let archive = temp_dir.path().join("renamed.zip");
+    write_zip(&archive, &[("app-2.0.exe", b"v2"), ("readme.txt", b"text")]);
+    let config = PackageConfig {
+        kind: PackageKind::Zip,
+        extract_subpath: None,
+    };
+    let error = extract_package(&archive, &config, &relative("app.exe"), CpuArch::X64, &dest_dir)
+        .expect_err("the declared executable is missing");
+
+    let message = format!("{error:#}");
+    assert!(message.contains("app-2.0.exe, readme.txt"), "{message}");
+    assert_eq!(fs::read(dest_dir.join("app.exe")).unwrap(), b"v1");
 }
 
 /// The scratch directories live beside the destination so the payload can be moved into place,
@@ -241,7 +289,7 @@ fn swap_scratch_directories_do_not_survive_an_install() {
 
     let archive = temp_dir.path().join("payload.zip");
     write_zip(&archive, &[("app.exe", b"v1")]);
-    extract_package(&archive, &config, &dest_dir).expect("install");
+    extract_package(&archive, &config, &relative("app.exe"), CpuArch::X64, &dest_dir).expect("install");
 
     let parent = dest_dir.parent().unwrap();
     assert!(
@@ -359,8 +407,14 @@ fn tar_packages_install_whether_gzip_compressed_or_plain() {
         fs::write(&package, archive).unwrap();
         let dest_dir = temp_dir.path().join("Apps").join("App");
 
-        extract_package(&package, &tar_config(), &dest_dir)
-            .unwrap_or_else(|error| panic!("{label}: {error:#}"));
+        extract_package(
+            &package,
+            &tar_config(),
+            &relative("app.exe"),
+            CpuArch::X64,
+            &dest_dir,
+        )
+        .unwrap_or_else(|error| panic!("{label}: {error:#}"));
 
         // The single top-level folder is flattened, as for every other archive format.
         assert_eq!(fs::read(dest_dir.join("app.exe")).unwrap(), b"exe", "{label}");
@@ -399,8 +453,14 @@ fn archive_entries_that_escape_the_install_directory_fail_the_install() {
             kind,
             extract_subpath: None,
         };
-        let error = extract_package(archive, &config, &deep.join("App"))
-            .expect_err("an archive with an escaping entry must fail");
+        let error = extract_package(
+            archive,
+            &config,
+            &relative("app.exe"),
+            CpuArch::X64,
+            &deep.join("App"),
+        )
+        .expect_err("an archive with an escaping entry must fail");
         // The failure must name the hostile entry, not be some unrelated parse error.
         assert!(format!("{error:#}").contains("evil.txt"), "{kind:?}: {error:#}");
     }
@@ -426,7 +486,13 @@ fn a_tar_link_fails_the_install_instead_of_being_dropped() {
     let package = temp_dir.path().join("links.tar");
     fs::write(&package, builder.into_inner().unwrap()).unwrap();
 
-    let error = extract_package(&package, &tar_config(), &temp_dir.path().join("App"))
-        .expect_err("a link cannot be reproduced");
+    let error = extract_package(
+        &package,
+        &tar_config(),
+        &relative("app.exe"),
+        CpuArch::X64,
+        &temp_dir.path().join("App"),
+    )
+    .expect_err("a link cannot be reproduced");
     assert!(format!("{error:#}").contains("app.lnk"), "{error:#}");
 }

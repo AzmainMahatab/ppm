@@ -1,14 +1,13 @@
+use crate::core::arch::CpuArch;
 use crate::core::config::{PackageConfig, PackageKind};
-use crate::core::relpath::confined;
-use crate::package::msi_layout;
+use crate::core::relpath::{RelativePath, confined};
+use crate::package::{embedded_7z, msi_layout};
 use anyhow::{Context, Result, bail};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::mem::DropGuard;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-const SEVENZ_SIGNATURE: &[u8] = &[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C];
 
 /// The scratch directories one extraction needs.
 ///
@@ -115,63 +114,6 @@ fn to_cmd_path(path: &Path) -> String {
     } else {
         s
     }
-}
-
-pub fn find_7z_offset(path: &Path) -> Result<u64> {
-    let file = File::open(path)?;
-    let mut reader = BufReader::new(file);
-
-    let mut buffer = [0u8; 65536];
-    let mut current_offset: u64 = 0;
-
-    loop {
-        let bytes_read = reader.read(&mut buffer)?;
-        if bytes_read < 6 {
-            break;
-        }
-
-        for i in 0..=(bytes_read - 6) {
-            if &buffer[i..i + 6] == SEVENZ_SIGNATURE {
-                return Ok(current_offset + i as u64);
-            }
-        }
-
-        current_offset += (bytes_read - 5) as u64;
-        reader.seek(SeekFrom::Start(current_offset))?;
-    }
-
-    bail!(
-        "Could not find embedded 7-Zip payload header in NSIS installer '{}'",
-        path.display()
-    )
-}
-
-pub fn extract_7z_stream(archive_path: &Path, offset: u64, dest_dir: &Path) -> Result<()> {
-    let mut file = File::open(archive_path)?;
-    file.seek(SeekFrom::Start(offset))?;
-
-    // Why beside `dest_dir` rather than inside it: the payload extracts into `dest_dir`, and the
-    // carved-out archive must neither land in it nor outlive the extraction.
-    let scratch_dir = dest_dir.parent().with_context(|| {
-        format!(
-            "Extraction target '{}' has no parent directory",
-            dest_dir.display()
-        )
-    })?;
-    let mut payload = tempfile::Builder::new()
-        .suffix(".7z")
-        .tempfile_in(scratch_dir)
-        .with_context(|| {
-            format!(
-                "Failed to create a scratch archive in '{}'",
-                scratch_dir.display()
-            )
-        })?;
-    std::io::copy(&mut file, &mut payload)
-        .context("Failed to carve the 7-Zip payload out of the installer")?;
-
-    sevenz_rust2::decompress_file(payload.path(), dest_dir)
-        .with_context(|| format!("7-Zip decompression failed for '{}'", archive_path.display()))
 }
 
 // Ex: the first two bytes of every gzip member (RFC 1952 section 2.3.1).
@@ -323,7 +265,46 @@ fn expand_with_platform_tool(archive_path: &Path, dest_dir: &Path) -> Result<()>
         let tail = lines[lines.len().saturating_sub(EXPAND_FAILURE_TAIL_LINES)..].join(" / ");
         bail!("expand.exe exited with status {:?}: {tail}", output.status.code());
     }
-    Ok(())
+    restore_sole_entry_name(archive_path, dest_dir)
+}
+
+/// Gives the file of a one-file cabinet its own name back.
+///
+/// # Why
+/// `expand.exe` writes the content of a cabinet holding a single file under the *cabinet's* name,
+/// even with `-F:*`; cabinets of two or more files keep their entry names.
+///
+/// # Ex
+/// `tool.cab` holding only `tool.exe` -> `expand.exe` writes `tool.cab`, renamed to `tool.exe`
+fn restore_sole_entry_name(archive_path: &Path, dest_dir: &Path) -> Result<()> {
+    let file =
+        File::open(archive_path).with_context(|| format!("Failed to open '{}'", archive_path.display()))?;
+    let cabinet = cab::Cabinet::new(file)
+        .with_context(|| format!("Failed to read the file list of '{}'", archive_path.display()))?;
+    let names = cabinet_entry_names(&cabinet);
+    let [sole_name] = names.as_slice() else {
+        return Ok(());
+    };
+
+    let written = dest_dir.join(archive_path.file_name().unwrap_or_default());
+    let named = dest_dir.join(confined(sole_name)?);
+    if let Some(parent) = named.parent() {
+        fs::create_dir_all(parent).with_context(|| format!("Failed to create '{}'", parent.display()))?;
+    }
+    fs::rename(&written, &named).with_context(|| {
+        format!(
+            "Failed to rename '{}' to '{}'",
+            written.display(),
+            named.display()
+        )
+    })
+}
+
+fn cabinet_entry_names<R: Read + Seek>(cabinet: &cab::Cabinet<R>) -> Vec<String> {
+    cabinet
+        .folder_entries()
+        .flat_map(|folder| folder.file_entries().map(|entry| entry.name().to_string()))
+        .collect()
 }
 
 /// Writes every entry of `cabinet` beneath `dest_dir`, at the relative path `path_of` assigns
@@ -333,12 +314,7 @@ fn write_cabinet_entries<R: Read + Seek>(
     dest_dir: &Path,
     path_of: impl Fn(&str) -> Result<PathBuf>,
 ) -> Result<()> {
-    let names: Vec<String> = cabinet
-        .folder_entries()
-        .flat_map(|folder| folder.file_entries().map(|entry| entry.name().to_string()))
-        .collect();
-
-    for name in names {
+    for name in cabinet_entry_names(&cabinet) {
         let out_path = dest_dir.join(path_of(&name)?);
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent)
@@ -525,7 +501,19 @@ fn extract_msi_with_msiexec(msi_path: &Path, dest_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn extract_package(archive_path: &Path, package_config: &PackageConfig, dest_dir: &Path) -> Result<()> {
+/// Unpacks a downloaded package and swaps it in as the installation at `dest_dir`.
+///
+/// # Why `executable` is checked here, before the swap
+/// A payload without the executable the manifest declares - a renamed file, a changed folder
+/// layout - used to install, report success, and fail only when the application was run. Checking
+/// the staged payload refuses it while the previous installation is still in place.
+pub fn extract_package(
+    archive_path: &Path,
+    package_config: &PackageConfig,
+    executable: &RelativePath,
+    arch: CpuArch,
+    dest_dir: &Path,
+) -> Result<()> {
     let swap = swap_paths_for(dest_dir)?;
     // Anything left at these paths is debris from an interrupted run.
     remove_tree_if_present(&swap.staging)?;
@@ -547,8 +535,7 @@ pub fn extract_package(archive_path: &Path, package_config: &PackageConfig, dest
 
     match package_config.kind {
         PackageKind::Nsis7z => {
-            let offset = find_7z_offset(archive_path)?;
-            extract_7z_stream(archive_path, offset, stage_dir)?;
+            embedded_7z::extract_for_arch(archive_path, executable, arch, stage_dir)?;
         }
         PackageKind::SevenZ => {
             sevenz_rust2::decompress_file(archive_path, stage_dir)
@@ -559,19 +546,21 @@ pub fn extract_package(archive_path: &Path, package_config: &PackageConfig, dest
         PackageKind::Msi => extract_msi(archive_path, stage_dir)?,
         PackageKind::Tar => extract_tar(archive_path, stage_dir)?,
         PackageKind::Binary => {
-            let file_name = archive_path.file_name().unwrap_or_default();
-            let dest_file = stage_dir.join(file_name);
-            fs::copy(archive_path, &dest_file)?;
+            // Why the declared name: the download is cached under a name carrying its version, so
+            // keeping that name would never match the executable the manifest declares.
+            let dest_file = stage_dir.join(executable);
+            if let Some(parent) = dest_file.parent() {
+                fs::create_dir_all(parent)
+                    .with_context(|| format!("Failed to create '{}'", parent.display()))?;
+            }
+            fs::copy(archive_path, &dest_file)
+                .with_context(|| format!("Failed to stage '{}'", archive_path.display()))?;
         }
     }
 
-    // `binary` has no archive to descend into, so a subpath cannot apply to it.
-    let extract_subpath = match package_config.kind {
-        PackageKind::Binary => None,
-        _ => package_config.extract_subpath.as_ref(),
-    };
-
-    let source_root = match extract_subpath {
+    let source_root = match package_config.extract_subpath.as_ref() {
+        // `binary` has no archive to descend into: its one file is already in place.
+        _ if package_config.kind == PackageKind::Binary => stage_dir.to_path_buf(),
         Some(sub) => {
             let declared = stage_dir.join(sub);
             if !declared.is_dir() {
@@ -585,7 +574,28 @@ pub fn extract_package(archive_path: &Path, package_config: &PackageConfig, dest
         None => find_payload_root(stage_dir),
     };
 
+    if !source_root.join(executable).is_file() {
+        bail!(
+            "The payload of '{}' does not contain the declared executable '{executable}'; its top level holds: {}",
+            archive_path.display(),
+            top_level_names(&source_root)?.join(", ")
+        );
+    }
+
     install_payload(&source_root, dest_dir, &swap.retired)
+}
+
+/// The sorted entry names directly inside `dir`, for a message that must show what is there.
+fn top_level_names(dir: &Path) -> Result<Vec<String>> {
+    let mut names = fs::read_dir(dir)
+        .and_then(|entries| {
+            entries
+                .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+                .collect::<std::io::Result<Vec<_>>>()
+        })
+        .with_context(|| format!("Failed to list '{}'", dir.display()))?;
+    names.sort();
+    Ok(names)
 }
 
 fn find_payload_root(dir: &Path) -> PathBuf {
@@ -633,24 +643,4 @@ fn find_payload_root(dir: &Path) -> PathBuf {
     }
 
     dir.to_path_buf()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_find_7z_offset_detection() {
-        let mut sample_nsis = Vec::new();
-        sample_nsis.extend_from_slice(b"MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00\xFF\xFF\x00\x00");
-        sample_nsis.resize(1024, 0);
-        sample_nsis.extend_from_slice(SEVENZ_SIGNATURE);
-        sample_nsis.extend_from_slice(b"sample_7z_stream_payload");
-
-        let temp_file = tempfile::NamedTempFile::new().unwrap();
-        fs::write(temp_file.path(), &sample_nsis).unwrap();
-
-        let offset = find_7z_offset(temp_file.path()).expect("Should detect 7z offset");
-        assert_eq!(offset, 1024);
-    }
 }

@@ -6,7 +6,9 @@ use crate::package::http::HttpClients;
 use crate::package::pe_info::{get_electron_package_version, get_pe_product_version};
 use anyhow::{Context, Result, anyhow, bail};
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::fs;
 use std::path::Path;
 
 pub struct RemoteRelease {
@@ -14,26 +16,75 @@ pub struct RemoteRelease {
     pub download_url: String,
 }
 
-/// Dynamically detects the local version directly from the executable on disk.
-/// Zero static state files; 100% presence-based.
+/// The version of an installed application, or `None` when it is absent or names no version.
+///
+/// The release it was installed from is reported while the executable is still the one that
+/// install put there; after that, for example once the application updated itself, the
+/// executable's own version is.
 pub fn detect_local_version(root: &Path, app_def: &AppDefinition, arch: CpuArch) -> Option<String> {
     let exe_path = app_def.executable_for_arch(root, arch);
     if !exe_path.is_file() {
         return None;
     }
 
-    // 1. Try extracting version from PE binary header
-    if let Some(v) = get_pe_product_version(&exe_path) {
-        return Some(v);
+    let own_version = executable_version(&exe_path);
+    match ReleaseRecord::read(&app_def.app_dir_for_arch(root, arch)) {
+        Ok(Some(record)) if record.executable_version == own_version => Some(record.release),
+        Ok(_) => own_version,
+        Err(error) => {
+            tracing::warn!("{error:#}; using the executable's own version");
+            own_version
+        }
+    }
+}
+
+fn executable_version(exe_path: &Path) -> Option<String> {
+    get_pe_product_version(exe_path).or_else(|| get_electron_package_version(exe_path))
+}
+
+/// Which release an installation came from, kept in the application's own folder so that it is
+/// replaced and removed together with it.
+///
+/// # Why the executable's version is not enough
+/// Publishers write the two differently, so an application that was current looked outdated and
+/// was downloaded again by every update.
+///
+/// # Ex
+/// 7-Zip releases `26.06`, and its executable says `26.6.0`; GitHub CLI's says `0.0.0`
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ReleaseRecord {
+    release: String,
+    /// What the executable said at install time.
+    executable_version: Option<String>,
+}
+
+impl ReleaseRecord {
+    const FILE_NAME: &str = ".ppm-release.json";
+
+    /// Records that the application now in place was installed from `release`.
+    pub fn write(root: &Path, app_def: &AppDefinition, arch: CpuArch, release: &str) -> Result<()> {
+        let record = Self {
+            release: release.to_string(),
+            executable_version: executable_version(&app_def.executable_for_arch(root, arch)),
+        };
+        let path = app_def.app_dir_for_arch(root, arch).join(Self::FILE_NAME);
+        fs::write(&path, serde_json::to_vec(&record)?)
+            .with_context(|| format!("Failed to write '{}'", path.display()))
     }
 
-    // 2. Try Electron package.json
-    if let Some(v) = get_electron_package_version(&exe_path) {
-        return Some(v);
+    fn read(app_dir: &Path) -> Result<Option<Self>> {
+        let path = app_dir.join(Self::FILE_NAME);
+        let content = match fs::read(&path) {
+            Ok(content) => content,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => {
+                return Err(error).with_context(|| format!("Failed to read '{}'", path.display()));
+            }
+        };
+        serde_json::from_slice(&content)
+            .map(Some)
+            .with_context(|| format!("Failed to parse '{}'", path.display()))
     }
-
-    // 3. If binary exists but has no extractable PE version or package.json version
-    None
 }
 
 /// Substitutes the release-template placeholders a `url_template` may carry.
@@ -370,6 +421,32 @@ fn resolve_json_query<'a>(mut current: &'a Value, query: &str) -> Result<&'a Val
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Regression: an application whose executable words its version differently from its release
+    /// was never recognised as current.
+    #[test]
+    fn the_installed_release_is_reported_until_the_executable_changes() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let app: AppDefinition = serde_json::from_value(serde_json::json!({
+            "name": "Demo", "target_dir": "Demo", "executable": "demo.exe",
+            "version_check": {"type": "github_release", "repo": "owner/repo"},
+            "package": {"type": "zip"}
+        }))
+        .expect("invariant: test definition is schema-valid");
+        let exe = app.executable_for_arch(root.path(), CpuArch::X64);
+        fs::create_dir_all(exe.parent().expect("app dir")).expect("create app dir");
+        fs::write(&exe, b"an executable naming no version").expect("write executable");
+        let detected = || detect_local_version(root.path(), &app, CpuArch::X64);
+
+        assert_eq!(detected(), None);
+        ReleaseRecord::write(root.path(), &app, CpuArch::X64, "26.06").expect("record");
+        assert_eq!(detected().as_deref(), Some("26.06"));
+
+        // The application updated itself to a build that names its version.
+        fs::copy(r"C:\Windows\System32\kernel32.dll", &exe).expect("replace executable");
+        let own = detected().expect("the new executable's version");
+        assert_ne!(own, "26.06");
+    }
     use crate::package::http::TrustRoots;
     use serde_json::json;
 

@@ -199,11 +199,19 @@ pub(crate) fn install_app(
     // 3. Extract to target directory: Apps/<arch>/<target_dir>
     let target_dir = app_def.app_dir_for_arch(root, arch);
     tracing::info!("• Unpacking to '{}'...", target_dir.display());
-    package::extractor::extract_package(&temp_archive, &app_def.package, &target_dir)?;
+    package::extractor::extract_package(
+        &temp_archive,
+        &app_def.package,
+        &app_def.executable,
+        arch,
+        &target_dir,
+    )?;
 
     // 4. Sanitize payload
     tracing::info!("• Sanitizing installation...");
     package::sanitizer::sanitize_package(&target_dir, app_def.post_install.as_ref())?;
+
+    package::version::ReleaseRecord::write(root, app_def, arch, &release.version)?;
 
     // 5. Clean temporary download
     if let Err(error) = std::fs::remove_file(&temp_archive) {

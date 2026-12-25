@@ -43,7 +43,6 @@ pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
                 continue;
             }
 
-            // 100% Dynamic presence-based local version detection from PE header
             let local_v = package::version::detect_local_version(root, app_def, target_arch);
             let remote_res =
                 package::version::check_remote_version(&clients, &app_def.version_check, target_arch);
@@ -80,7 +79,7 @@ pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
                         Cell::new(&app_def.name),
                         Cell::new(target_arch.as_str()).fg(Color::Magenta),
                         Cell::new(local_display),
-                        Cell::new(format!("Error: {e}")).fg(Color::Red),
+                        Cell::new(format!("Error: {e:#}")).fg(Color::Red),
                         Cell::new("CHECK FAILED").fg(Color::Red),
                     ]);
                 }
