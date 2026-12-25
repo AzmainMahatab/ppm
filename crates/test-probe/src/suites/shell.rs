@@ -74,15 +74,28 @@ fn folder_under(home: &Path, place: &str) -> PathBuf {
     home.join(place).components().collect()
 }
 
+/// Requires `actual` to name the existing folder `expected`.
+///
+/// Why not compare the text: an item list always yields the long form of a name, while the root may
+/// have been given in its short form (`RUNNER~1` for `runneradmin`).
 fn expect_folder(api: &str, name: &str, actual: String, expected: &Path) -> Result<(), String> {
-    if Path::new(&actual) != expected {
+    let resolved = |path: &Path| {
+        path.canonicalize().map_err(|error| {
+            format!(
+                "{api}({name}) named '{actual}'; resolving '{}': {error}",
+                path.display()
+            )
+        })
+    };
+    let folder = resolved(expected)?;
+    if resolved(Path::new(&actual))? != folder {
         return Err(format!(
             "{api}({name}) named '{actual}' instead of '{}'",
             expected.display()
         ));
     }
-    if !expected.is_dir() {
-        return Err(format!("{api}({name}) named '{actual}', which does not exist"));
+    if !folder.is_dir() {
+        return Err(format!("{api}({name}) named '{actual}', which is not a folder"));
     }
     println!("  -> {api}({name}): '{actual}'");
     Ok(())
