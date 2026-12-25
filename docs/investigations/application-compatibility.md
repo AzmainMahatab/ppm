@@ -2,7 +2,7 @@
 
 Which popular applications install and run isolated under `ppm`, and what do they leave on the host?
 
-**Answer**: every catalog application installs and runs with the engine on x64 and, where it has a build, on ARM64. The seven applications whose host writes were audited write nothing there.
+**Answer**: every catalog application installs and runs with the engine on x64 and, where it has a build, on ARM64. Started and closed on x64, none of the 15 applications writes to the host user's profile, `ProgramData` or `HKCU`.
 
 **Scope**: a desktop PC with Windows 11 24H2 (26100), x64, and GitHub's clean x64 and ARM64 machines, 2026-12-26. Each application was installed from its real
 release and started with `ppm run`; nobody signed in or opened a document. Versions, process counts
@@ -67,17 +67,17 @@ be tied to an application.
 ## Who writes to the host
 
 A scan shows that something changed, not which program did it. `tools/probes/host_write_audit.ps1`
-switches on Windows' security audit for the user's `AppData`, `ProgramData` and `HKCU\Software`, runs one application
-for 20 seconds and lists each write with the process that made it, and how each process was started.
-Seven x64 applications ran on clean machines of their own, once as administrator and once as a standard
-user. [host-write-audit.json](host-write-audit.json) holds the results.
+switches on Windows' security audit for the user's profile, `ProgramData` and `HKCU`, runs one application
+for 20 seconds, closes it, and lists each write with the process that made it, and how each process was started.
+It also writes to 11 of the watched places itself and fails if the audit misses one. All 15 applications of the
+catalog ran on clean x64 machines of their own, once as administrator and once as a standard user. [host-write-audit.json](host-write-audit.json) holds the results.
 
 | Application | Distinct host writes before | With the fixes of R39 to R47 |
 | :--- | :--- | :--- |
 | Antigravity Tools Manager, administrator | 51 | 0 |
 | Antigravity Tools Manager, standard user | 2 | 0 |
 | Antigravity, Obsidian | 2 | 0 |
-| Firefox | not measured | 0 |
+| 7-Zip, Firefox, GitHub CLI, KeePassXC, Notepad++, PowerShell, PuTTY, SumatraPDF, VLC | not measured | 0 |
 | Paint.NET, ShareX | 0 | 0 |
 | Visual Studio Code, administrator | 39 | 0 |
 | Visual Studio Code, standard user | 4 | 0 |
@@ -85,7 +85,12 @@ user. [host-write-audit.json](host-write-audit.json) holds the results.
 - The browser of WebView2 is started with `CreateProcessWithTokenW` when the application is an
   administrator. With that function covered, every WebView2 process carries the engine except the
   renderers, whose own policy forbids it.
-- The "before" runs did not watch `ProgramData`.
+- The "before" runs watched only `AppData` and `HKCU\Software` and ended the applications instead of closing them.
+  They also missed `HKCU\Software\Classes`, where file types and link handlers are registered: it is a hive of its
+  own, which rules on the rest of `HKCU` do not reach. The script's own writes showed this; every run in the last
+  column covers it.
+- GitHub CLI saved a setting and PowerShell ran a command. ShareX and Antigravity Tools Manager stay running after
+  their window closes, so what they save when they end was not seen.
 - Windows' sign-in cache was the last write left. Visual Studio Code's own process made it, through a function that takes the variables from the host user's profile (R47).
 - PowerShell, which had eight registry writes refused at every start, has none.
 - Windows reuses the numbers of ended processes, so unrelated programs can be listed as part of an
@@ -98,6 +103,8 @@ user. [host-write-audit.json](host-write-audit.json) holds the results.
   application and signing in were not tried.
 - The scan skips `ProgramData\Microsoft` and looks three levels deep into Documents, Downloads and
   similar folders. It does not list deletions or keys outside `HKCU`.
+- The audit ran on x64 only. It credits a write to the application's own processes, so what a Windows service
+  writes on their behalf is not listed.
 
 Repeat the runs when the engine's hooks change or an application joins the catalog.
 
@@ -133,4 +140,7 @@ Repeat the runs when the engine's hooks change or an application joins the catal
 | 26 | Make `CreateEnvironmentBlock` fail, then the wide functions, in a throwaway process | the expansion does not use the first; `GetUserProfileDirectoryA` does not use its wide form |
 | 27 | First engine with the `ProgramData` rule | Paint.NET and Firefox hung: the host's folder was asked of the shell, whose registry read waited for the same answer |
 | 28 | Firefox with the engine kept in every process | reported as opening no window; the script had lost the browser when Firefox's first process ended, and now also looks for processes by folder |
-| 29 | Audit of seven applications and all 27 application runs with the final engine | all pass; nothing written to the host |
+| 29 | Audit of seven applications and all 27 application runs with the final engine | all pass; nothing written to the places watched, which left out `HKCU\Software\Classes` |
+| 30 | Audit widened to the whole profile and `HKCU`, 15 applications | nothing found, but nothing proved that the new rules work |
+| 31 | The same with writes of the script's own | the first try stopped at the hidden `AppData` folder; the second missed its write to `HKCU\Software\Classes` |
+| 32 | The same with a rule for that hive, both rights | every run sees all 11 of its own writes; no application writes to the host |

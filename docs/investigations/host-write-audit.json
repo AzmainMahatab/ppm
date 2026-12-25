@@ -291,7 +291,33 @@
     }
   },
   "after": {
+    "7zip (full)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "7zFM.exe": 1
+        },
+        "without": {
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "7zip (restricted)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "7zFM.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
     "antigravity (full)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "Antigravity.exe": 1,
@@ -308,6 +334,7 @@
       "host_writes": {}
     },
     "antigravity (restricted)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "Antigravity.exe": 1,
@@ -324,6 +351,7 @@
       "host_writes": {}
     },
     "antigravity-manager (full)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "antigravity-tools.exe": 1,
@@ -340,11 +368,12 @@
       "host_writes": {}
     },
     "antigravity-manager (restricted)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "antigravity-tools.exe": 1,
           "msedgewebview2.exe": 1,
-          "msedgewebview2.exe crashpad-handler": 1,
+          "msedgewebview2.exe crashpad-handler": 2,
           "msedgewebview2.exe gpu-process": 1,
           "msedgewebview2.exe utility": 2
         },
@@ -357,6 +386,7 @@
       "host_writes": {}
     },
     "firefox (full)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "crashhelper.exe": 1,
@@ -367,6 +397,7 @@
       "host_writes": {}
     },
     "firefox (restricted)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "crashhelper.exe": 1,
@@ -376,7 +407,74 @@
       },
       "host_writes": {}
     },
+    "gh (full)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {},
+        "without": {}
+      },
+      "host_writes": {}
+    },
+    "gh (restricted)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {},
+        "without": {}
+      },
+      "host_writes": {}
+    },
+    "keepassxc (full)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "KeePassXC.exe": 1
+        },
+        "without": {
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "keepassxc (restricted)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "KeePassXC.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "notepad-plus-plus (full)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "notepad++.exe": 1
+        },
+        "without": {
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "notepad-plus-plus (restricted)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "notepad++.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
     "obsidian (full)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "Obsidian.exe": 1,
@@ -391,6 +489,7 @@
       "host_writes": {}
     },
     "obsidian (restricted)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "Obsidian.exe": 1,
@@ -406,6 +505,7 @@
       "host_writes": {}
     },
     "paint-net (full)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "paintdotnet.exe": 1
@@ -417,6 +517,7 @@
       "host_writes": {}
     },
     "paint-net (restricted)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "paintdotnet.exe": 1
@@ -428,7 +529,54 @@
       },
       "host_writes": {}
     },
+    "powershell (full)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {},
+        "without": {}
+      },
+      "host_writes": {}
+    },
+    "powershell (restricted)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "pwsh.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "putty (full)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "PUTTY.EXE": 1
+        },
+        "without": {
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "putty (restricted)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "PUTTY.EXE": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
     "sharex (full)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "ShareX.exe": 1
@@ -440,6 +588,7 @@
       "host_writes": {}
     },
     "sharex (restricted)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "ShareX.exe": 1
@@ -451,7 +600,58 @@
       },
       "host_writes": {}
     },
+    "sumatrapdf (full)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "SumatraPDF.exe": 1
+        },
+        "without": {
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "sumatrapdf (restricted)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "SumatraPDF.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "vlc (full)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "vlc.exe": 1
+        },
+        "without": {
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
+    "vlc (restricted)": {
+      "control_writes_seen": 11,
+      "engine": {
+        "with": {
+          "vlc.exe": 1
+        },
+        "without": {
+          "conhost.exe": 1,
+          "ppm.exe": 1
+        }
+      },
+      "host_writes": {}
+    },
     "vscode (full)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "Code.exe": 1,
@@ -468,6 +668,7 @@
       "host_writes": {}
     },
     "vscode (restricted)": {
+      "control_writes_seen": 11,
       "engine": {
         "with": {
           "Code.exe": 1,
