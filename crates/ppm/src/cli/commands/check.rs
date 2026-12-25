@@ -4,7 +4,7 @@ use comfy_table::presets::UTF8_FULL;
 use comfy_table::{Cell, Color, Table};
 use ppm::core::arch::ArchTarget;
 use ppm::package;
-use ppm::package::http::{HttpClients, TrustRoots};
+use ppm::package::http::HttpClients;
 
 use crate::cli::context::load_manifest;
 
@@ -15,7 +15,7 @@ pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
         target_archs.iter().map(|a| a.as_str()).collect::<Vec<_>>()
     );
     let manifests = load_manifest(root)?;
-    let clients = HttpClients::new(&TrustRoots::Platform)?;
+    let clients = HttpClients::from_environment()?;
 
     let mut table = Table::new();
     table

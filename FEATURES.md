@@ -51,7 +51,7 @@ core portable variables shielded from redefinition - see [SPEC.md](SPEC.md) sect
   external cabinets), with post-install sanitization. Every archive entry is confined to the
   install directory; an entry that would escape it, or a tar link, fails the install.
 * **Version intelligence**: an install records its release, and an application that changed
-  since is read from its PE header (`GetFileVersionInfoW`); remote versions resolved from configurable release endpoints.
+  since is read from its PE header (`GetFileVersionInfoW`); remote versions resolved from configurable release endpoints. Requests to GitHub's API are signed with `GITHUB_TOKEN` where it is set, and a used-up request limit is reported as such.
 * **1-click launchers**: generated root-level `.bat` files for installed applications. A console
   application runs in the launcher's console and returns its exit code; a GUI application is
   started detached so the console can close. The choice follows the executable's PE subsystem,

@@ -93,6 +93,9 @@ jobs:
 
       - name: Install, run and inspect
         shell: pwsh
+        env:
+          # Why: runners share network addresses, and GitHub limits requests without a token by address.
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./.github/scripts/run-catalog-app.ps1 -App ${{ matrix.app }} -Root portable -Out report
 
       - name: Upload Report

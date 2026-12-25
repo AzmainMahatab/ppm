@@ -2,10 +2,13 @@ use crate::core::arch::CpuArch;
 use crate::core::config::{
     AppDefinition, ElectronManifestCheck, GitHubReleaseCheck, JsonApiCheck, RegexUrlCheck, VersionCheckConfig,
 };
-use crate::package::http::HttpClients;
+use crate::package::http::{GITHUB_TOKEN_VARIABLE, HttpClients};
 use crate::package::pe_info::{get_electron_package_version, get_pe_product_version};
 use anyhow::{Context, Result, anyhow, bail};
 use regex::Regex;
+use reqwest::StatusCode;
+use reqwest::blocking::Response;
+use reqwest::header::AUTHORIZATION;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
@@ -151,7 +154,7 @@ fn check_version_text(version: &str) -> Result<()> {
 /// An error page is still a body: a 404 or 503 carrying JSON or HTML used to be parsed as the
 /// release document, surfacing as a missing-key error - or, when the error body happened to hold
 /// the expected keys, as a release that was never published.
-fn fetch_metadata(clients: &HttpClients, url: &str) -> Result<reqwest::blocking::Response> {
+fn fetch_metadata(clients: &HttpClients, url: &str) -> Result<Response> {
     let response = clients
         .metadata()
         .get(url)
@@ -160,6 +163,44 @@ fn fetch_metadata(clients: &HttpClients, url: &str) -> Result<reqwest::blocking:
     response
         .error_for_status()
         .with_context(|| format!("Release endpoint '{url}' did not serve its document"))
+}
+
+/// Requests a document from GitHub's API, signed with the user's token where there is one.
+///
+/// # Why
+/// GitHub allows 60 requests an hour without a token, counted per network address. People behind
+/// one address, as in an office or on a hosted build machine, use that up together.
+fn fetch_github_metadata(clients: &HttpClients, url: &str) -> Result<Response> {
+    let mut request = clients.metadata().get(url);
+    if let Some(authorization) = clients.github_authorization() {
+        request = request.header(AUTHORIZATION, authorization);
+    }
+    let response = request
+        .send()
+        .with_context(|| format!("Failed to request release metadata from '{url}'"))?;
+    if is_rate_limited(&response) {
+        bail!(
+            "GitHub's hourly request limit is used up, so '{url}' was refused ({}). \
+             Try again later, or set {GITHUB_TOKEN_VARIABLE} to a GitHub access token for a higher limit",
+            response.status()
+        );
+    }
+    response
+        .error_for_status()
+        .with_context(|| format!("Release endpoint '{url}' did not serve its document"))
+}
+
+/// Tells GitHub's limit from its other refusals, which carry the same status.
+fn is_rate_limited(response: &Response) -> bool {
+    let refused = matches!(
+        response.status(),
+        StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
+    );
+    refused
+        && response
+            .headers()
+            .get("x-ratelimit-remaining")
+            .is_some_and(|remaining| remaining == "0")
 }
 
 fn fetch_release(clients: &HttpClients, config: &VersionCheckConfig, arch: CpuArch) -> Result<RemoteRelease> {
@@ -212,7 +253,7 @@ fn fetch_release(clients: &HttpClients, config: &VersionCheckConfig, arch: CpuAr
 
         VersionCheckConfig::GitHubRelease(GitHubReleaseCheck { repo, asset_pattern }) => {
             let api_url = format!("https://api.github.com/repos/{repo}/releases/latest");
-            let resp = fetch_metadata(clients, &api_url)?;
+            let resp = fetch_github_metadata(clients, &api_url)?;
             let json: Value = resp.json()?;
 
             let tag_name = json
@@ -450,6 +491,60 @@ mod tests {
     use crate::package::http::TrustRoots;
     use serde_json::json;
 
+    fn clients_trusting_the_mock() -> HttpClients {
+        let authority = reqwest::Certificate::from_pem(httpmock::server::DEFAULT_CA_CERTIFICATE.as_bytes())
+            .expect("httpmock's CA certificate is valid PEM");
+        HttpClients::new(&TrustRoots::Only(vec![authority])).expect("clients")
+    }
+
+    #[test]
+    fn the_github_token_goes_to_github_only() {
+        let server = httpmock::MockServer::start();
+        let signed = server.mock(|when, then| {
+            when.path("/github")
+                .header("authorization", "Bearer secret-token");
+            then.status(200);
+        });
+        let elsewhere = server.mock(|when, then| {
+            when.path("/other").header_missing("authorization");
+            then.status(200);
+        });
+        let clients = clients_trusting_the_mock()
+            .with_github_token("secret-token")
+            .expect("a valid token");
+
+        fetch_github_metadata(&clients, &server.url("/github")).expect("the signed request");
+        fetch_metadata(&clients, &server.url("/other")).expect("the request without the token");
+        signed.assert();
+        elsewhere.assert();
+        assert!(!format!("{clients:?}").contains("secret-token"));
+    }
+
+    #[test]
+    fn only_a_used_up_limit_is_reported_as_one() {
+        let server = httpmock::MockServer::start();
+        server.mock(|when, then| {
+            when.path("/limited");
+            then.status(403).header("x-ratelimit-remaining", "0");
+        });
+        server.mock(|when, then| {
+            when.path("/forbidden");
+            then.status(403).header("x-ratelimit-remaining", "57");
+        });
+        let clients = clients_trusting_the_mock();
+        let refusal = |path: &str| {
+            let error = fetch_github_metadata(&clients, &server.url(path)).expect_err("a refusal");
+            format!("{error:#}")
+        };
+
+        assert!(refusal("/limited").contains("GITHUB_TOKEN"));
+        let forbidden = refusal("/forbidden");
+        assert!(
+            forbidden.contains("403") && !forbidden.contains("limit"),
+            "{forbidden}"
+        );
+    }
+
     #[test]
     fn an_error_status_from_a_release_endpoint_is_reported_not_parsed() {
         let server = httpmock::MockServer::start();
@@ -467,9 +562,7 @@ mod tests {
             "url_key": "/url"
         }))
         .expect("schema-valid check");
-        let authority = reqwest::Certificate::from_pem(httpmock::server::DEFAULT_CA_CERTIFICATE.as_bytes())
-            .expect("httpmock's CA certificate is valid PEM");
-        let clients = HttpClients::new(&TrustRoots::Only(vec![authority])).expect("clients");
+        let clients = clients_trusting_the_mock();
 
         let error = match check_remote_version(&clients, &config, CpuArch::X64) {
             Ok(release) => panic!("a 503 was taken as release {}", release.version),

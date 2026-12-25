@@ -26,6 +26,8 @@ try {
 } finally {
     Pop-Location
 }
+# Why: only the installs need the token; the application under test must not inherit it.
+$env:GITHUB_TOKEN = $null
 if (-not ($again -match "already up to date")) { throw "$App was downloaded again although it is current" }
 
 # Console applications need a command that ends by itself; PowerShell's also reports every user folder.

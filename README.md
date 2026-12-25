@@ -90,6 +90,10 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
    ppm.exe install vscode --arch all
    ```
    `ppm.exe install all` installs the whole catalog, which is a large download.
+
+   GitHub limits how many requests one network address may make each hour. If `ppm` reports that
+   limit, try again later or set `GITHUB_TOKEN` to a GitHub access token; it needs no permissions
+   and is sent only to GitHub's API.
 4. Run your applications: double-click `notepad-plus-plus.bat`, or run
    `ppm.exe run notepad-plus-plus`.
 
@@ -99,6 +103,7 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
 | :--- | :--- |
 | 7-Zip | `7zip` |
 | Antigravity IDE, Antigravity Manager | `antigravity`, `antigravity-manager` |
+| Firefox | `firefox` |
 | GitHub CLI | `gh` |
 | KeePassXC | `keepassxc` |
 | Notepad++ | `notepad-plus-plus` |

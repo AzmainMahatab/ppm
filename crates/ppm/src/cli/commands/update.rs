@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use ppm::core::arch::{ArchTarget, CpuArch};
-use ppm::package::http::{HttpClients, TrustRoots};
+use ppm::package::http::HttpClients;
 
 use crate::cli::context::load_manifest;
 use crate::cli::pipeline::{ReinstallPolicy, UpdateTarget, run_install_cycle, update_plan};
@@ -21,7 +21,7 @@ pub(crate) fn run(root: &Path, app: Option<&str>, arch: Option<ArchTarget>) -> a
         );
         return Ok(());
     }
-    let clients = HttpClients::new(&TrustRoots::Platform)?;
+    let clients = HttpClients::from_environment()?;
     run_install_cycle(
         &clients,
         root,

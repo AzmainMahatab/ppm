@@ -60,6 +60,7 @@
 - [x] R25 Launchers that behave like the app — launchers return the application's exit code, and stale ones are removed. [details](docs/roadmap/R25.md#r25-launchers-that-behave-like-the-app)
 - [x] R26 Typed manifest paths — an escaping path in any manifest field fails to load. [details](docs/roadmap/R26.md#r26-typed-manifest-paths)
 - [x] R27 Strict `version_check` variants — an unknown field inside a `version_check` variant fails to load. [details](docs/roadmap/R27.md#r27-strict-version_check-variants)
+- [x] R48 GitHub's request limit — a used-up limit is named in the error, and a user's GitHub token raises it. [details](docs/roadmap/R48.md#r48-githubs-request-limit)
 
 ## Observability
 

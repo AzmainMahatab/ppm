@@ -11,7 +11,12 @@
 use anyhow::{Context, Result};
 use reqwest::Certificate;
 use reqwest::blocking::{Client, ClientBuilder};
+use reqwest::header::HeaderValue;
+use std::env::{self, VarError};
 use std::time::Duration;
+
+/// The variable GitHub's own tools and its Actions runners use for an access token.
+pub const GITHUB_TOKEN_VARIABLE: &str = "GITHUB_TOKEN";
 
 // How reqwest's blocking client applies `timeout`: to each blocking wait separately - `send()`
 // until the response headers, then every `Read::read` of the body, and `text()`/`json()` as one
@@ -50,14 +55,43 @@ pub enum TrustRoots {
 pub struct HttpClients {
     metadata: Client,
     download: Client,
+    github_authorization: Option<HeaderValue>,
 }
 
 impl HttpClients {
+    /// The clients of a `ppm` command: the platform's trust store, and the user's GitHub token
+    /// where the environment holds one.
+    pub fn from_environment() -> Result<Self> {
+        let clients = Self::new(&TrustRoots::Platform)?;
+        match env::var(GITHUB_TOKEN_VARIABLE) {
+            Ok(token) if !token.trim().is_empty() => clients.with_github_token(token.trim()),
+            Ok(_) | Err(VarError::NotPresent) => Ok(clients),
+            Err(error) => Err(error).with_context(|| format!("Unusable {GITHUB_TOKEN_VARIABLE}")),
+        }
+    }
+
     pub fn new(trust: &TrustRoots) -> Result<Self> {
         Ok(Self {
             metadata: build(METADATA_TIMEOUT, trust)?,
             download: build(DOWNLOAD_STALL_TIMEOUT, trust)?,
+            github_authorization: None,
         })
+    }
+
+    pub fn with_github_token(self, token: &str) -> Result<Self> {
+        let mut authorization = HeaderValue::try_from(format!("Bearer {token}"))
+            .with_context(|| format!("{GITHUB_TOKEN_VARIABLE} holds characters no token has"))?;
+        // Why: this value is printed as `Sensitive` wherever the clients or a request are logged.
+        authorization.set_sensitive(true);
+        Ok(Self {
+            github_authorization: Some(authorization),
+            ..self
+        })
+    }
+
+    /// What a request to GitHub's API, and to no other server, sends as `Authorization`.
+    pub fn github_authorization(&self) -> Option<&HeaderValue> {
+        self.github_authorization.as_ref()
     }
 
     /// The client for release-metadata requests: small responses, each wait bounded.
