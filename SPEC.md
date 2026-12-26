@@ -28,6 +28,7 @@ an id, the user's entry counts. An entry defines an application:
 * Optional `dependencies` (list of app ids — must be acyclic) and `post_install`.
 * Optional per-architecture support restrictions.
 * Optional `requires_ppm`: the oldest `ppm` that can use this catalog entry.
+* Optional `administrator` (default `false`): start the application as administrator (3.5).
 
 `ppm schema` regenerates the JSON Schema via `schemars`; `ppm validate` checks both lists
 together.
@@ -139,6 +140,20 @@ Highest wins; conflicts resolve case-insensitively, and duplicate keys never rea
 
 The host's `OneDrive*` variables are dropped: they name the host user's cloud folder. The templates also expand in an application's `default_args`.
 
+### 3.5 Administrator Rights
+
+An application runs as an ordinary user (ADR-012), whether its program demands more or `ppm` itself
+runs as administrator. With `"administrator": true` it runs as administrator:
+
+| `administrator` | `ppm` runs as ordinary user | `ppm` runs as administrator |
+| :--- | :--- | :--- |
+| absent or `false` | with the user's rights | administrator rights are given up for the application |
+| `true` | Windows asks the user at each start; a refusal is an error | as administrator |
+
+`ppm run` returns the application's exit code in every case. An elevated `ppm` refuses to start an
+ordinary application from a folder that only administrators can write to. A program started by its
+path has no entry and runs as an ordinary user.
+
 ## 4. On-Disk Layout Invariants
 
 ```
@@ -174,6 +189,12 @@ temporary folder and a machine-wide folder that must stay on the host.
 
 Auxiliary modes: `--child` (verify isolated environment in a spawned child),
 `--echo-args` (argument passthrough echo), `--help` (passthrough help).
+
+Fixture applications beside it stand for a kind of program each: `windowed-app` (no console) and
+`demanding-app` (its manifest demands administrator rights). They report their rights, whether the
+engine is loaded and their arguments to `<name>.txt` in the user profile, and exit with 7;
+`--start <program> [args...]` has them start another program and exit with its code.
+
 The integration harness (`e2e_isolation.rs`) asserts both process success and
 that the process identity suite executed.
 

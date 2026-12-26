@@ -16,6 +16,9 @@ six isolation boundaries via Microsoft Detours:
 | 5 | Process Identity | `SetCurrentProcessExplicitAppUserModelID` | Root-scoped identity established proactively; app-initiated calls are re-parented |
 | 6 | Startup | `CoCreateInstance`, `CoCreateInstanceEx`, `CoGetClassObject`, `RegisterApplicationRestart` | An application cannot schedule tasks or ask to be started again after a restart: Windows would start it without the engine. As administrator it cannot have Explorer start a program for it. Its `Run` entries and startup shortcuts stay in the portable root through boundaries 1 and 4 |
 
+Applications run as an ordinary user, also when their program demands administrator rights or `ppm`
+itself has them; an entry with `"administrator": true` has Windows ask for them.
+
 Alongside the hooks, the runner builds the child's environment block from the manifest: `env`
 (per-app) and `global_env` (any-launch) blocks with `{root}`/`{home}`/`{arch}` templates, with the
 core portable variables shielded from redefinition - see [SPEC.md](SPEC.md) section 3.4.

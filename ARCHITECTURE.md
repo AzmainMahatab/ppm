@@ -243,6 +243,7 @@ crates/ppm/src/
 │   ├── mod.rs
 │   ├── init.rs                     # Workspace Scaffolding (.ppm/, Apps/, Home/)
 │   ├── runner.rs                   # Process Execution & Win32 Argument Quoting
+│   ├── rights.rs                   # Ordinary User or Administrator - ADR-012
 │   ├── running.rs                  # Which installed applications have a process running
 │   └── launcher.rs                 # Launcher Scripts: attached (console) or detached (GUI) by PE subsystem
 │

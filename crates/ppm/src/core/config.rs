@@ -69,6 +69,10 @@ pub struct AppDefinition {
     /// expand as they do in `env`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_args: Option<Vec<String>>,
+    /// Start the application as administrator: Windows asks the user each time. Without it an
+    /// application runs as an ordinary user, also when it demands more or `ppm` itself has more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub administrator: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dependencies: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]

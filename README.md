@@ -152,7 +152,7 @@ gh attestation verify ppm-v0.1.0-windows-x64.zip --repo AzmainMahatab/ppm
 | `ppm.exe check [--arch <x64\|arm64\|all>]` | Downloads the current catalog, then queries remote release endpoints for the latest versions. |
 | `ppm.exe install <app\|all> [--arch <x64\|arm64\|all>] [--force]` | Downloads and installs applications, resolving dependency DAGs. An application already at the latest release is left alone; `--force` reinstalls it regardless. |
 | `ppm.exe update <app\|--all> [--arch <x64\|arm64\|all>]` | Upgrades already-installed applications to the latest upstream release - one named app, or every installed app with `--all`. Never installs anything new; a named app that is not installed is an error pointing at `install`. |
-| `ppm.exe run <app> [args...]` | Auto-detects host architecture and launches the app with its state kept in this folder. |
+| `ppm.exe run <app> [args...]` | Auto-detects host architecture and launches the app with its state kept in this folder. It runs without administrator rights, even where it demands them; `"administrator": true` in its entry makes Windows ask for them. |
 | `ppm.exe list [--arch <x64\|arm64\|all>]` | Lists all configured apps and dynamic presence status across architectures. |
 | `ppm.exe uninstall <app> [--arch <x64\|arm64\|all>]` | Removes an installed application (all architectures by default), refusing while an installed application depends on it; removes its launcher once no copy remains. |
 | `ppm.exe clean` | Empties `.ppm/cache` and removes the staging/retired folders an interrupted install leaves beside an application. |

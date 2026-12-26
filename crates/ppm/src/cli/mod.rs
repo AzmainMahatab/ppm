@@ -50,6 +50,11 @@ pub(crate) enum Commands {
     /// Launch an application, keeping its state in this folder
     #[command(disable_help_flag = true)]
     Run {
+        // How a `ppm` started as administrator for a windowed application is told that its own
+        // console is hidden and not meant for the application.
+        #[arg(long, hide = true)]
+        detached: bool,
+
         /// Application identifier from apps.json or raw executable path
         app: String,
 
@@ -136,7 +141,7 @@ pub(crate) enum Commands {
 /// code: the launched application's own code for `run`, zero for every other command.
 pub(crate) fn execute(command: &Commands, root: &Path) -> anyhow::Result<ExitCode> {
     match command {
-        Commands::Run { app, args } => return commands::run::run(root, app, args),
+        Commands::Run { app, args, detached } => return commands::run::run(root, app, args, *detached),
         Commands::Init => commands::init::run(root),
         Commands::Check { arch } => commands::check::run(root, *arch),
         Commands::Install { app, arch, force } => commands::install::run(root, app, *arch, *force),

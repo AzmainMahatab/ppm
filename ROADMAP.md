@@ -96,6 +96,9 @@
 - [x] R47 Windows' sign-in cache is written on the host — starting Visual Studio Code leaves the host's sign-in cache unchanged. [details](docs/roadmap/R47.md#r47-windows-sign-in-cache-is-written-on-the-host)
 - [x] R52 Windows starts no application by itself — an application used through `ppm` leaves no scheduled task, `Run` entry or restart request on the host. [details](docs/roadmap/R52.md#r52-windows-starts-no-application-by-itself)
 - [x] R53 Zoom and Microsoft Teams can be carried — both install, open and run isolated on x64 and ARM64, as administrator or not, and leave nothing on the host. [details](docs/roadmap/R53.md#r53-zoom-and-microsoft-teams-can-be-carried)
+- [x] R54 Applications run without administrator rights — also when they demand them or `ppm` has them; `"administrator": true` in an entry has Windows ask. [details](docs/roadmap/R54.md#r54-applications-run-without-administrator-rights)
+- [ ] R55 .NET Framework applications built for any processor run on ARM64 — today they end at start with `BadImageFormatException`. [details](docs/roadmap/R55.md#r55-net-framework-applications-built-for-any-processor-run-on-arm64)
+- [ ] R56 A program an application starts as administrator stays isolated — today Windows starts it without the engine. [details](docs/roadmap/R56.md#r56-a-program-an-application-starts-as-administrator-stays-isolated)
 
 ## Desktop application
 

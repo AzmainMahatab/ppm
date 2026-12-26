@@ -24,6 +24,10 @@
     "AppDefinition": {
       "type": "object",
       "properties": {
+        "administrator": {
+          "description": "Start the application as administrator: Windows asks the user each time. Without it an\napplication runs as an ordinary user, also when it demands more or `ppm` itself has more.",
+          "type": "boolean"
+        },
         "default_args": {
           "description": "Arguments passed before the user's own. The `{root}`, `{home}` and `{arch}` templates\nexpand as they do in `env`.",
           "type": [
