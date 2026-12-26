@@ -163,6 +163,11 @@ gh attestation verify ppm-v0.1.0-windows-x64.zip --repo AzmainMahatab/ppm
 
 ---
 
+## Known Limits
+
+A few things still reach the PC, such as certificates and passwords saved through Windows' newer password
+store. [SPEC.md](SPEC.md#36-known-limits) lists every known one, and what was not tested.
+
 ## Developer Documentation
 
 * [FEATURES.md](FEATURES.md) — capability overview

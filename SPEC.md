@@ -97,6 +97,7 @@ Applications that encrypt their own files with `CryptProtectData` expect a key f
 They get one kept in `.ppm/system/secrets.key`, so that their files stay readable on the next
 PC. It does not protect them from whoever holds the volume: a browser's saved sign-ins can be
 read by anyone who has the folder. See [ADR-013](docs/adr/013-encrypt-for-the-portable-root.md).
+The private keys in `.ppm/system/keys.json` are readable in the same way.
 
 The guarantee this boundary provides is therefore **isolation, not confidentiality**:
 application secrets never reach the host credential manager, and the real user's secrets never
@@ -162,6 +163,39 @@ path has no entry and runs as an ordinary user.
 A program an ordinary application asks the shell to start as administrator (the `runas` verb) is
 refused with `ERROR_CANCELLED`, as when the user declines. An application that runs as administrator
 starts it as its own child, with the engine.
+
+### 3.6 Known Limits
+
+What an application can still leave on the host, or finds not working. Found by surveying kinds of
+applications on GitHub's x64 and ARM64 machines (`tools/probes/app_kinds`, 2026-12-27); a use the survey
+does not contain can have a gap that is not listed.
+
+**To be closed** when an application needs it. The roadmap pages name the applications found.
+
+| Limit | What happens | Roadmap |
+| :--- | :--- | :--- |
+| Passwords saved through `PasswordVault` | They are stored in the host user's vault and are missing on the next PC. | [R60](docs/roadmap/R60.md) |
+| Programs started through WMI (`Win32_Process`) | A Windows service starts them without the engine, on the host's profile. | [R61](docs/roadmap/R61.md) |
+| Cookies of WinINet | The application and the host's applications see each other's. | [R62](docs/roadmap/R62.md) |
+
+**Accepted**
+
+| Limit | What happens | Why it is accepted |
+| :--- | :--- | :--- |
+| Certificates | The user's certificate store, and certificates imported with their key, stay on the host. A key saved by name is copied to the host when it becomes the key of a certificate; if the user has another key of that name there, tying it to the certificate fails. | Windows' TLS looks for the key in the host's profile, from a service of its own (ADR-014). |
+| Keys saved with the older functions (`CryptAcquireContext`) | The key file is written to the host's profile and is missing on the next PC. | They share their folder with the certificate store. No application was found that needs them moved ([R59](docs/roadmap/R59.md)). |
+| Registry: waiting for changes, transactions, renaming | A wait does not end when the application changes its own key, a transaction is not undone, and `RegRenameKey` is refused. | No application was found that needs them ([R57](docs/roadmap/R57.md)). |
+| A COM server in a program of its own, registered by the application | Windows reports the class as not registered. | A Windows service would start the program, without the engine. |
+| Settings of the PC changed with `SystemParametersInfo` (Ex: the keyboard delay) | The change applies to the host and is saved there. | The setting is the host user's, not the application's. |
+| Notifications | Windows keeps an entry with the application's identity under `PushNotifications\Backup` in the host's registry. | A Windows service writes it. It holds no content of the notification. |
+
+**Not verified**
+
+* Discord's saved key: the test fixture makes the calls of its published source code; Discord itself was
+  not signed in to.
+* Carrying a saved key from one physical PC to another. The tests save a key and open it again on the same
+  machine.
+* Whether Zoom or Teams use a feature listed here. The compatibility check starts them without signing in.
 
 ## 4. On-Disk Layout Invariants
 
