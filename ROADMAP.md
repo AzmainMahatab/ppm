@@ -105,6 +105,9 @@
 - [ ] R60 Windows' newer password store stays in the folder — a password saved through `PasswordVault` is not written to the host. [details](docs/roadmap/R60.md#r60-windows-newer-password-store-stays-in-the-folder)
 - [ ] R61 A program started through WMI stays isolated — an application cannot start a program outside isolation through `Win32_Process`. [details](docs/roadmap/R61.md#r61-a-program-started-through-wmi-stays-isolated)
 - [ ] R62 Cookies of Windows' built-in web library stay in the folder — an application that uses WinINet neither sees the host user's cookies nor leaves its own. [details](docs/roadmap/R62.md#r62-cookies-of-windows-built-in-web-library-stay-in-the-folder)
+- [ ] R63 Renaming and watching registry keys works — an application can rename its own keys, and is told when they change. [details](docs/roadmap/R63.md#r63-renaming-and-watching-registry-keys-works)
+- [ ] R64 A 32-bit application starts 64-bit programs on ARM64 — an x64 program started by an x86 application on an ARM64 PC runs isolated instead of being refused. [details](docs/roadmap/R64.md#r64-a-32-bit-application-starts-64-bit-programs-on-arm64)
+- [ ] R65 An application's own COM server starts — a helper program an application registers for its user is started isolated when the application asks for it. [details](docs/roadmap/R65.md#r65-an-applications-own-com-server-starts)
 
 ## Desktop application
 

@@ -170,13 +170,16 @@ What an application can still leave on the host, or finds not working. Found by 
 applications on GitHub's x64 and ARM64 machines (`tools/probes/app_kinds`, 2026-12-27); a use the survey
 does not contain can have a gap that is not listed.
 
-**To be closed** when an application needs it. The roadmap pages name the applications found.
+**To be closed.** The roadmap pages say how, and name the applications found.
 
 | Limit | What happens | Roadmap |
 | :--- | :--- | :--- |
 | Passwords saved through `PasswordVault` | They are stored in the host user's vault and are missing on the next PC. | [R60](docs/roadmap/R60.md) |
 | Programs started through WMI (`Win32_Process`) | A Windows service starts them without the engine, on the host's profile. | [R61](docs/roadmap/R61.md) |
 | Cookies of WinINet | The application and the host's applications see each other's. | [R62](docs/roadmap/R62.md) |
+| Registry: renaming and waiting for changes | `RegRenameKey` is refused, and a wait does not end when the application changes its own key. | [R63](docs/roadmap/R63.md) |
+| An x64 program started by an x86 application on an ARM64 PC | The start is refused with `ERROR_NOT_SUPPORTED`. | [R64](docs/roadmap/R64.md) |
+| A COM server in a program of its own, registered by the application | Windows reports the class as not registered. | [R65](docs/roadmap/R65.md) |
 
 **Accepted**
 
@@ -184,8 +187,7 @@ does not contain can have a gap that is not listed.
 | :--- | :--- | :--- |
 | Certificates | The user's certificate store, and certificates imported with their key, stay on the host. A key saved by name is copied to the host when it becomes the key of a certificate; if the user has another key of that name there, tying it to the certificate fails. | Windows' TLS looks for the key in the host's profile, from a service of its own (ADR-014). |
 | Keys saved with the older functions (`CryptAcquireContext`) | The key file is written to the host's profile and is missing on the next PC. | They share their folder with the certificate store. No application was found that needs them moved ([R59](docs/roadmap/R59.md)). |
-| Registry: waiting for changes, transactions, renaming | A wait does not end when the application changes its own key, a transaction is not undone, and `RegRenameKey` is refused. | No application was found that needs them ([R57](docs/roadmap/R57.md)). |
-| A COM server in a program of its own, registered by the application | Windows reports the class as not registered. | A Windows service would start the program, without the engine. |
+| Registry transactions | A transaction is not undone. | No application was found that needs it ([R57](docs/roadmap/R57.md)). |
 | Settings of the PC changed with `SystemParametersInfo` (Ex: the keyboard delay) | The change applies to the host and is saved there. | The setting is the host user's, not the application's. |
 | Notifications | Windows keeps an entry with the application's identity under `PushNotifications\Backup` in the host's registry. | A Windows service writes it. It holds no content of the notification. |
 
