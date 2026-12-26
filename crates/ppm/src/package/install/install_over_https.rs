@@ -4,15 +4,60 @@
 use std::io::{Cursor, Write};
 use std::path::Path;
 
+use crate::core::arch::CpuArch;
+use crate::core::config::AppManifests;
+use crate::package::http::{HttpClients, TrustRoots};
 use httpmock::MockServer;
 use httpmock::server::DEFAULT_CA_CERTIFICATE;
-use ppm::core::arch::CpuArch;
-use ppm::core::config::AppManifests;
-use ppm::package::http::{HttpClients, TrustRoots};
 use serde_json::json;
 use zip::write::SimpleFileOptions;
 
-use super::{ReinstallPolicy, install_plan, run_install_cycle};
+use super::{
+    Cancelled, InstallObserver, InstallOutcome, InstallStage, ReinstallPolicy, install_plan,
+    run_install_cycle,
+};
+
+/// Notes what the cycle reports, and cancels at the first downloaded bytes when asked to.
+#[derive(Default)]
+struct Notebook {
+    downloaded: std::cell::Cell<u64>,
+    stages: std::cell::RefCell<Vec<&'static str>>,
+    outcomes: std::cell::RefCell<Vec<String>>,
+    cancel_at_download: bool,
+}
+
+impl InstallObserver for Notebook {
+    fn stage_changed(&self, stage: InstallStage) {
+        let name = match stage {
+            InstallStage::CheckingRelease => "checking",
+            InstallStage::Downloading(progress) => {
+                self.downloaded.set(progress.received);
+                "downloading"
+            }
+            InstallStage::Unpacking => "unpacking",
+        };
+        let mut stages = self.stages.borrow_mut();
+        if stages.last() != Some(&name) {
+            stages.push(name);
+        }
+    }
+
+    fn step_finished(&self, step: &super::CycleStep, outcome: &anyhow::Result<InstallOutcome>) {
+        let outcome = match outcome {
+            Ok(InstallOutcome::Installed { version }) => format!("installed {version}"),
+            Ok(InstallOutcome::AlreadyCurrent { version }) => format!("current {version}"),
+            Ok(InstallOutcome::Unsupported) => "unsupported".to_string(),
+            Err(error) => format!("{error:#}"),
+        };
+        self.outcomes
+            .borrow_mut()
+            .push(format!("{}: {outcome}", step.app_id));
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.cancel_at_download && self.downloaded.get() > 0
+    }
+}
 
 const APP_ID: &str = "sample";
 const RELEASE_VERSION: &str = "1.4.2";
@@ -98,7 +143,9 @@ fn install_fetches_the_latest_release_over_https_and_swaps_it_in() {
     let executable =
         std::fs::read(std::env::current_exe().expect("test binary path")).expect("read test binary");
     let server = MockServer::start();
-    let (release, download) = serve_release(&server, release_archive(&executable));
+    let archive = release_archive(&executable);
+    let archive_len = archive.len() as u64;
+    let (release, download) = serve_release(&server, archive);
 
     let root = tempfile::tempdir().expect("temp root");
     let arch = CpuArch::current();
@@ -108,6 +155,7 @@ fn install_fetches_the_latest_release_over_https_and_swaps_it_in() {
     std::fs::write(app_dir.join("from-1.3.0.dll"), b"previous release").expect("previous install file");
 
     let plan = install_plan(&manifests, APP_ID, &[arch]).expect("plan");
+    let notebook = Notebook::default();
     let install = || {
         run_install_cycle(
             &trusting_the_test_server(),
@@ -115,6 +163,7 @@ fn install_fetches_the_latest_release_over_https_and_swaps_it_in() {
             &manifests,
             &plan,
             ReinstallPolicy::SkipWhenCurrent,
+            &notebook,
         )
         .expect("install cycle succeeds against the local release host");
     };
@@ -149,9 +198,53 @@ fn install_fetches_the_latest_release_over_https_and_swaps_it_in() {
         Vec::<String>::new()
     );
 
+    assert_eq!(notebook.stages.take(), ["checking", "downloading", "unpacking"]);
+    assert_eq!(notebook.downloaded.get(), archive_len);
+
     // Installing again finds the application current: the archive is still fetched only once.
     install();
     download.assert();
+    assert_eq!(
+        notebook.outcomes.take(),
+        ["sample: installed 1.4.2", "sample: current 1.4.2"]
+    );
+}
+
+#[test]
+fn a_cancelled_download_leaves_the_previous_install_and_no_partial_file() {
+    let server = MockServer::start();
+    serve_release(&server, release_archive(b"never installed"));
+
+    let root = tempfile::tempdir().expect("temp root");
+    let arch = CpuArch::current();
+    let manifests = manifest(&server.url("/releases/latest.json"));
+    let app_dir = manifests.apps[APP_ID].app_dir_for_arch(root.path(), arch);
+    std::fs::create_dir_all(&app_dir).expect("previous install dir");
+    std::fs::write(app_dir.join("sample.exe"), b"previous release").expect("previous executable");
+    let plan = install_plan(&manifests, APP_ID, &[arch]).expect("plan");
+
+    let error = run_install_cycle(
+        &trusting_the_test_server(),
+        root.path(),
+        &manifests,
+        &plan,
+        ReinstallPolicy::Always,
+        &Notebook {
+            cancel_at_download: true,
+            ..Notebook::default()
+        },
+    )
+    .expect_err("a cancelled cycle does not report success");
+
+    assert!(error.is::<Cancelled>(), "{error:#}");
+    assert_eq!(
+        std::fs::read(app_dir.join("sample.exe")).expect("previous executable"),
+        b"previous release"
+    );
+    assert_eq!(
+        entries(&root.path().join(".ppm").join("cache")),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -165,7 +258,14 @@ fn install_refuses_a_release_host_whose_certificate_the_platform_does_not_trust(
     let plan = install_plan(&manifests, APP_ID, &[arch]).expect("plan");
     let platform = HttpClients::new(&TrustRoots::Platform).expect("build HTTP clients");
 
-    let outcome = run_install_cycle(&platform, root.path(), &manifests, &plan, ReinstallPolicy::Always);
+    let outcome = run_install_cycle(
+        &platform,
+        root.path(),
+        &manifests,
+        &plan,
+        ReinstallPolicy::Always,
+        &Notebook::default(),
+    );
 
     let error = format!(
         "{:#}",

@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
-use indicatif::{ProgressBar, ProgressStyle};
 use std::io::{Read, Write};
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use crate::package::http::HttpClients;
@@ -15,7 +15,23 @@ const REQUIRED_SCHEME: &str = "https";
 
 const CHUNK_SIZE: usize = 64 * 1024;
 
-pub fn download_file(clients: &HttpClients, url: &str, dest_path: &Path, display_name: &str) -> Result<()> {
+/// How much of a download has arrived.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DownloadProgress {
+    pub received: u64,
+    /// Unknown when the server does not declare a length.
+    pub total: Option<u64>,
+}
+
+/// Downloads `url` into `dest_path`, reporting after every chunk. `Break` from `on_progress` ends
+/// the download without publishing a file, and is returned.
+pub fn download_file(
+    clients: &HttpClients,
+    url: &str,
+    dest_path: &Path,
+    display_name: &str,
+    on_progress: impl FnMut(DownloadProgress) -> ControlFlow<()>,
+) -> Result<ControlFlow<()>> {
     let parsed = reqwest::Url::parse(url).with_context(|| format!("Malformed download URL '{url}'"))?;
     if parsed.scheme() != REQUIRED_SCHEME {
         bail!(
@@ -35,23 +51,8 @@ pub fn download_file(clients: &HttpClients, url: &str, dest_path: &Path, display
     }
 
     let expected_len = response.content_length();
-    let progress = progress_bar(expected_len, display_name);
-    write_verified(response, expected_len, dest_path, &progress)
-        .with_context(|| format!("Failed to download '{url}'"))?;
-    progress.finish_with_message(format!("  ✓ Downloaded {display_name}"));
-    Ok(())
-}
-
-fn progress_bar(expected_len: Option<u64>, display_name: &str) -> ProgressBar {
-    let progress = ProgressBar::new(expected_len.unwrap_or(0));
-    progress.set_style(
-        ProgressStyle::default_bar()
-            .template("{msg}\n[{elapsed_precise}] [{wide_bar:.cyan/blue}] {bytes}/{total_bytes} ({eta})")
-            .expect("invariant: hard-coded progress template is valid")
-            .progress_chars("#>-"),
-    );
-    progress.set_message(format!("  • Downloading {display_name}"));
-    progress
+    write_verified(response, expected_len, dest_path, on_progress)
+        .with_context(|| format!("Failed to download '{url}'"))
 }
 
 /// Streams `body` into `dest_path`, publishing the file only once it is complete.
@@ -69,8 +70,8 @@ fn write_verified(
     mut body: impl Read,
     expected_len: Option<u64>,
     dest_path: &Path,
-    progress: &ProgressBar,
-) -> Result<()> {
+    mut on_progress: impl FnMut(DownloadProgress) -> ControlFlow<()>,
+) -> Result<ControlFlow<()>> {
     let parent = dest_path.parent().with_context(|| {
         format!(
             "Download target '{}' has no parent directory",
@@ -95,7 +96,13 @@ fn write_verified(
             .write_all(&buffer[..read])
             .context("Failed to write the partial download")?;
         received += read as u64;
-        progress.set_position(received);
+        let progress = DownloadProgress {
+            received,
+            total: expected_len,
+        };
+        if on_progress(progress).is_break() {
+            return Ok(ControlFlow::Break(()));
+        }
     }
 
     if let Some(expected) = expected_len
@@ -107,13 +114,17 @@ fn write_verified(
     partial
         .persist(dest_path)
         .with_context(|| format!("Failed to move the download into '{}'", dest_path.display()))?;
-    Ok(())
+    Ok(ControlFlow::Continue(()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    fn unobserved(_: DownloadProgress) -> ControlFlow<()> {
+        ControlFlow::Continue(())
+    }
 
     fn leftover_entries(dir: &Path) -> Vec<String> {
         std::fs::read_dir(dir)
@@ -128,13 +139,14 @@ mod tests {
         let dest = dir.path().join("app.zip");
         let payload = vec![7u8; CHUNK_SIZE * 2 + 5];
 
-        write_verified(
+        let ended = write_verified(
             Cursor::new(payload.clone()),
             Some(payload.len() as u64),
             &dest,
-            &ProgressBar::hidden(),
+            unobserved,
         )
         .expect("complete download");
+        assert!(ended.is_continue());
 
         assert_eq!(std::fs::read(&dest).expect("published file"), payload);
         assert_eq!(leftover_entries(dir.path()), vec!["app.zip".to_string()]);
@@ -147,13 +159,8 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let dest = dir.path().join("app.zip");
 
-        let error = write_verified(
-            Cursor::new(vec![1u8; 100]),
-            Some(250),
-            &dest,
-            &ProgressBar::hidden(),
-        )
-        .expect_err("100 of 250 bytes is not a download");
+        let error = write_verified(Cursor::new(vec![1u8; 100]), Some(250), &dest, unobserved)
+            .expect_err("100 of 250 bytes is not a download");
 
         assert!(error.to_string().contains("100 of 250"), "{error:#}");
         assert!(leftover_entries(dir.path()).is_empty());
@@ -164,7 +171,8 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let dest = dir.path().join("app.bin");
 
-        write_verified(Cursor::new(b"abc".to_vec()), None, &dest, &ProgressBar::hidden()).expect("download");
+        let ended = write_verified(Cursor::new(b"abc".to_vec()), None, &dest, unobserved).expect("download");
+        assert!(ended.is_continue());
 
         assert_eq!(std::fs::read(&dest).expect("published file"), b"abc");
     }

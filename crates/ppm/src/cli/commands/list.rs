@@ -5,7 +5,7 @@ use comfy_table::{Cell, Color, Table};
 use ppm::core::arch::ArchTarget;
 use ppm::package;
 
-use crate::cli::context::load_manifest;
+use ppm::core::root::load_manifest;
 
 pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
     let target_archs = arch.resolve();

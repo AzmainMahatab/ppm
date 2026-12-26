@@ -3,8 +3,9 @@ use std::path::Path;
 use ppm::core::arch::{ArchTarget, CpuArch};
 use ppm::package::http::HttpClients;
 
-use crate::cli::context::load_manifest;
-use crate::cli::pipeline::{ReinstallPolicy, UpdateTarget, run_install_cycle, update_plan};
+use crate::cli::progress::ConsoleProgress;
+use ppm::core::root::load_manifest;
+use ppm::package::install::{ReinstallPolicy, UpdateTarget, run_install_cycle, update_plan};
 
 /// Refreshes installed applications to their latest release; `app` is `None` for `--all`.
 pub(crate) fn run(root: &Path, app: Option<&str>, arch: Option<ArchTarget>) -> anyhow::Result<()> {
@@ -28,6 +29,7 @@ pub(crate) fn run(root: &Path, app: Option<&str>, arch: Option<ArchTarget>) -> a
         &manifests,
         &plan,
         ReinstallPolicy::SkipWhenCurrent,
+        &ConsoleProgress::default(),
     )?;
 
     tracing::info!("✓ Update check and upgrade cycle complete!");

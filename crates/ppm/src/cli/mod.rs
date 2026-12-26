@@ -1,7 +1,6 @@
 pub(crate) mod commands;
-pub(crate) mod context;
 pub(crate) mod logging;
-pub(crate) mod pipeline;
+pub(crate) mod progress;
 
 use clap::{Parser, Subcommand};
 use std::path::Path;

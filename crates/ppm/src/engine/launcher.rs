@@ -1,5 +1,6 @@
 use crate::core::arch::CpuArch;
 use crate::core::config::{AppDefinition, AppManifests};
+use crate::engine::runner::start_app;
 use crate::package::pe_info::is_console_executable;
 use anyhow::{Context, Result};
 use std::fs;
@@ -42,6 +43,62 @@ fn launcher_script(app_id: &str, style: LaunchStyle) -> String {
          )\r\n\
          {run}\r\n"
     )
+}
+
+/// Opens an installed application from a program that has no console of its own.
+///
+/// A console application opens in a new terminal through its launcher, and the terminal stays when
+/// the application ends: a command such as `gh` prints and exits, and its output would vanish
+/// with the window.
+pub fn open(root: &Path, app_id: &str, app: &AppDefinition) -> Result<()> {
+    match launch_style(root, app) {
+        LaunchStyle::Detached => start_app(root, app_id, &[], LaunchStyle::Detached).map(drop),
+        LaunchStyle::Attached => {
+            let launcher = root.join(write_launcher(root, app_id, app)?);
+            open_terminal(root, &launcher)
+                .with_context(|| format!("Failed to open a terminal for '{}'", app.name))
+        }
+    }
+}
+
+/// Runs a batch file in a terminal of its own.
+///
+/// # Why through the shell
+/// `std::process::Command` hands a child this program's own standard handles. Where those lead
+/// somewhere, as when the window was started from a script, the application would write there and
+/// its terminal stay empty. The shell passes none on.
+fn open_terminal(root: &Path, launcher: &Path) -> std::io::Result<()> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows_sys::core::w;
+
+    // "If the function succeeds, it returns a value greater than 32" (ShellExecuteW).
+    const LAST_FAILURE: usize = 32;
+
+    let wide = |text: &OsStr| text.encode_wide().chain([0]).collect::<Vec<u16>>();
+    // Why the doubled quotes: cmd removes the outer pair, and the inner one keeps a path with
+    //      spaces together.
+    let mut arguments = std::ffi::OsString::from("/k \"\"");
+    arguments.push(launcher);
+    arguments.push("\"\"");
+    let (arguments, directory) = (wide(&arguments), wide(root.as_os_str()));
+    // SAFETY: every string is NUL-terminated and outlives the call.
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            w!("open"),
+            w!("cmd.exe"),
+            arguments.as_ptr(),
+            directory.as_ptr(),
+            SW_SHOWNORMAL,
+        )
+    };
+    match result as usize > LAST_FAILURE {
+        true => Ok(()),
+        false => Err(std::io::Error::last_os_error()),
+    }
 }
 
 fn launcher_path(root: &Path, app_id: &str) -> PathBuf {

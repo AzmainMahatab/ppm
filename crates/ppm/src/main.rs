@@ -1,8 +1,8 @@
 //! ppm — Portable Package Manager & Virtualization Runner (CLI entry point).
 //!
-//! Command implementations live in `cli/commands/`, shared install machinery in
-//! `cli/pipeline.rs`, root/manifest resolution in `cli/context.rs`, and log sinks in
-//! `cli/logging.rs`.
+//! Command implementations live in `cli/commands/`, the console's progress bars in
+//! `cli/progress.rs` and its log sinks in `cli/logging.rs`. Everything a command does beyond
+//! talking to the console is the library's.
 
 mod cli;
 
@@ -12,7 +12,7 @@ use clap::Parser;
 
 fn main() -> ExitCode {
     let cli = cli::Cli::parse();
-    let root = cli::context::resolve_root();
+    let root = ppm::core::root::resolve_root();
 
     // Held until `main` returns: dropping it flushes the file sink's buffered lines.
     let _log_guard = match cli::logging::init(&root, cli.verbosity()) {

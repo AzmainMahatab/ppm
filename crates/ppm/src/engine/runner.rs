@@ -1,5 +1,6 @@
 use crate::core::arch::CpuArch;
 use crate::core::config::AppManifests;
+use crate::engine::launcher::LaunchStyle;
 use anyhow::{Context, Result, bail};
 use portable_profile::{HOST_FOLDER_VARIABLES, PortableProfile};
 use std::collections::{HashMap, HashSet};
@@ -7,6 +8,7 @@ use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -69,7 +71,19 @@ fn to_utf16_environment_block(entries: &[(String, String)]) -> Vec<u16> {
     block
 }
 
+/// Runs an application in this process's console and waits for it.
 pub fn run_app(root: &Path, app_name_or_path: &str, user_args: &[String]) -> Result<ExitCode> {
+    start_app(root, app_name_or_path, user_args, LaunchStyle::Attached)?.wait()
+}
+
+/// Starts an application with the engine injected. It keeps running when the returned value is
+/// dropped.
+pub fn start_app(
+    root: &Path,
+    app_name_or_path: &str,
+    user_args: &[String],
+    style: LaunchStyle,
+) -> Result<StartedApp> {
     let host_arch = CpuArch::current();
 
     // 1. Resolve executable and target directory
@@ -162,6 +176,7 @@ pub fn run_app(root: &Path, app_name_or_path: &str, user_args: &[String]) -> Res
         &final_args,
         &engine_lib_dir,
         &child_environment,
+        style,
     )
     .with_context(|| format!("Refusing to launch '{app_name_or_path}' unvirtualized"))
 }
@@ -298,8 +313,44 @@ fn verify_dependencies(
     Ok(())
 }
 
-/// Starts `exe_path` with the engine for its machine injected, waits for it, and returns its
-/// exit code.
+/// The first process of an application that has started.
+#[derive(Debug)]
+pub struct StartedApp {
+    process: OwnedHandle,
+    executable: std::path::PathBuf,
+}
+
+impl StartedApp {
+    /// Waits for the process to end and returns its exit code.
+    ///
+    /// A failed wait or exit-code query must not surface as a fabricated success exit code; both
+    /// are environmental failures and report with full context.
+    pub fn wait(self) -> Result<ExitCode> {
+        use std::os::windows::process::ExitCodeExt;
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
+
+        // SAFETY: waiting on and querying the live process handle this value owns.
+        if unsafe { WaitForSingleObject(self.process.as_raw_handle(), INFINITE) } != WAIT_OBJECT_0 {
+            return Err(std::io::Error::last_os_error())
+                .with_context(|| format!("Failed to wait for '{}'", self.executable.display()));
+        }
+        let mut exit_code = 0u32;
+        // SAFETY: as above.
+        if unsafe { GetExitCodeProcess(self.process.as_raw_handle(), &mut exit_code) } == 0 {
+            return Err(std::io::Error::last_os_error())
+                .with_context(|| format!("Failed to read the exit code of '{}'", self.executable.display()));
+        }
+        Ok(ExitCode::from_raw(exit_code))
+    }
+}
+
+/// Starts `exe_path` with the engine for its machine injected.
+///
+/// An attached application gets this process's console, standard streams and startup settings. A
+/// detached one gets none of them: they describe how *this* program was started - a window
+/// opened from a shortcut carries that shortcut's name and window state - and are not the
+/// application's.
 ///
 /// # Why the process is created suspended and injected afterwards
 /// Which engine build an application needs depends on the machine it runs as - an x86 tool, or
@@ -313,13 +364,11 @@ fn launch_injected(
     args: &[String],
     engine_lib_dir: &Path,
     environment: &[(String, String)],
-) -> Result<ExitCode> {
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use std::os::windows::process::ExitCodeExt;
-    use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+    style: LaunchStyle,
+) -> Result<StartedApp> {
     use windows_sys::Win32::System::Threading::{
-        CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess, GetStartupInfoW,
-        INFINITE, PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+        CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetStartupInfoW, PROCESS_INFORMATION,
+        ResumeThread, STARTUPINFOW, TerminateProcess,
     };
 
     let mut cmd_line_str = format!("\"{}\"", exe_path.display());
@@ -342,7 +391,10 @@ fn launch_injected(
     // passed below is NUL-terminated and outlives the call.
     let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
     startup.cb = size_of::<STARTUPINFOW>() as u32;
-    unsafe { GetStartupInfoW(&mut startup) };
+    let attached = style == LaunchStyle::Attached;
+    if attached {
+        unsafe { GetStartupInfoW(&mut startup) };
+    }
     let mut info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     let created = unsafe {
         CreateProcessW(
@@ -350,7 +402,7 @@ fn launch_injected(
             cmd_line_wide.as_mut_ptr(),
             std::ptr::null(),
             std::ptr::null(),
-            1,
+            attached.into(),
             CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
             environment_block.as_mut_ptr().cast(),
             work_dir_wide.as_ptr(),
@@ -398,21 +450,10 @@ fn launch_injected(
         unsafe { TerminateProcess(process.as_raw_handle(), 1) };
         return Err(cause).with_context(|| format!("Failed to start '{}'", exe_path.display()));
     }
-    drop(thread);
-
-    // A failed wait or exit-code query must not surface as a fabricated success exit code; both
-    // are environmental failures and report with full context.
-    // SAFETY: waiting on and querying the live process handle this function owns.
-    if unsafe { WaitForSingleObject(process.as_raw_handle(), INFINITE) } != WAIT_OBJECT_0 {
-        return Err(std::io::Error::last_os_error())
-            .with_context(|| format!("Failed to wait for '{}'", exe_path.display()));
-    }
-    let mut exit_code = 0u32;
-    if unsafe { GetExitCodeProcess(process.as_raw_handle(), &mut exit_code) } == 0 {
-        return Err(std::io::Error::last_os_error())
-            .with_context(|| format!("Failed to read the exit code of '{}'", exe_path.display()));
-    }
-    Ok(ExitCode::from_raw(exit_code))
+    Ok(StartedApp {
+        process,
+        executable: exe_path.to_path_buf(),
+    })
 }
 
 fn quote_win32_arg(arg: &str) -> String {

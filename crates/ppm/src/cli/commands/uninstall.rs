@@ -4,7 +4,7 @@ use ppm::core::arch::ArchTarget;
 use ppm::engine::launcher;
 use ppm::package::removal;
 
-use crate::cli::context::load_manifest;
+use ppm::core::root::load_manifest;
 
 pub(crate) fn run(root: &Path, app: &str, arch: ArchTarget) -> anyhow::Result<()> {
     let manifests = load_manifest(root)?;

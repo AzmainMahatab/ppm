@@ -2,7 +2,7 @@ use std::path::Path;
 
 use ppm::engine;
 
-use crate::cli::context::load_manifest;
+use ppm::core::root::load_manifest;
 
 pub(crate) fn run(root: &Path, app: &str) -> anyhow::Result<()> {
     let manifests = load_manifest(root)?;

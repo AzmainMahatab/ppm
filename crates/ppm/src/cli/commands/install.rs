@@ -3,8 +3,9 @@ use std::path::Path;
 use ppm::core::arch::{ArchTarget, CpuArch};
 use ppm::package::http::HttpClients;
 
-use crate::cli::context::load_manifest;
-use crate::cli::pipeline::{ReinstallPolicy, install_plan, run_install_cycle};
+use crate::cli::progress::ConsoleProgress;
+use ppm::core::root::load_manifest;
+use ppm::package::install::{ReinstallPolicy, install_plan, run_install_cycle};
 
 pub(crate) fn run(root: &Path, app: &str, arch: Option<ArchTarget>, force: bool) -> anyhow::Result<()> {
     let target_archs = arch
@@ -21,7 +22,14 @@ pub(crate) fn run(root: &Path, app: &str, arch: Option<ArchTarget>, force: bool)
     let manifests = load_manifest(root)?;
     let plan = install_plan(&manifests, app, &target_archs)?;
     let clients = HttpClients::from_environment()?;
-    run_install_cycle(&clients, root, &manifests, &plan, policy)?;
+    run_install_cycle(
+        &clients,
+        root,
+        &manifests,
+        &plan,
+        policy,
+        &ConsoleProgress::default(),
+    )?;
 
     tracing::info!("✓ All requested installations completed successfully!");
     Ok(())

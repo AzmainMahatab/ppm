@@ -1813,6 +1813,7 @@ dependencies = [
  "sevenz-rust2",
  "tar",
  "tempfile",
+ "thiserror",
  "test-probe",
  "tracing",
  "tracing-appender",

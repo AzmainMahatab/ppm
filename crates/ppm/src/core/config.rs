@@ -100,6 +100,21 @@ impl AppDefinition {
         }
     }
 
+    /// The build to install on a `host`: its own where the application has one, else the x64
+    /// build, which Windows runs on ARM64 too. `None` when neither exists.
+    pub fn best_arch_for(&self, host: CpuArch) -> Option<CpuArch> {
+        [host, CpuArch::X64]
+            .into_iter()
+            .find(|&arch| self.is_supported_on_arch(arch) && arch.runs_on(host))
+    }
+
+    /// The build that opens on a `host`: the one installed, its own first.
+    pub fn installed_arch_for(&self, root: &Path, host: CpuArch) -> Option<CpuArch> {
+        [host, CpuArch::X64]
+            .into_iter()
+            .find(|&arch| arch.runs_on(host) && self.is_installed_for_arch(root, arch))
+    }
+
     /// Checks if the application is installed for a specific CPU architecture.
     pub fn is_installed_for_arch(&self, root: &Path, arch: CpuArch) -> bool {
         self.executable_for_arch(root, arch).is_file()
@@ -360,9 +375,12 @@ mod tests {
 
     #[test]
     fn tracked_schema_is_fresh_against_the_type_model() {
-        let schema = schemars::schema_for!(AppManifests);
-        let generated = serde_json::to_string_pretty(&schema).expect("invariant: schema serializes");
-        let tracked = include_str!("../../../../manifests/apps.schema.json");
+        let generated = schemars::schema_for!(AppManifests).to_value();
+        // Compared as JSON: the order of keys follows a serde_json feature that other crates of
+        // the workspace may turn on.
+        let tracked: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../manifests/apps.schema.json"))
+                .expect("invariant: the tracked schema is JSON");
         assert_eq!(
             generated, tracked,
             "manifests/apps.schema.json is stale: regenerate it by running `ppm init` at the repo root"

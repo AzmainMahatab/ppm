@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use crate::cli::context::load_manifest;
-use crate::cli::pipeline::resolve_install_order;
+use ppm::core::root::load_manifest;
+use ppm::package::install::resolve_install_order;
 
 pub(crate) fn run(root: &Path) -> anyhow::Result<()> {
     let manifests = load_manifest(root)?;

@@ -1,14 +1,14 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
-use ppm::core::config::AppManifests;
-use ppm::core::layout::PortableLayout;
+use crate::core::config::AppManifests;
+use crate::core::layout::PortableLayout;
 
 /// Resolves the portable environment root.
 ///
 /// Precedence: explicit `PPM_ROOT` override, then a working directory that already
 /// carries a portable environment, then the executable's own location.
-pub(crate) fn resolve_root() -> PathBuf {
+pub fn resolve_root() -> PathBuf {
     let ppm_root = env::var("PPM_ROOT").ok();
     let cwd = env::current_dir().ok();
     let exe_dir = env::current_exe()
@@ -61,7 +61,7 @@ fn resolve_root_from(ppm_root: Option<&str>, cwd: Option<&Path>, exe_dir: Option
 /// Loads the application manifest, preferring the deployed `.ppm/apps.json` over the
 /// repo-maintained `manifests/apps.json` (which is also the embedded default that
 /// `ppm init` seeds new roots with).
-pub(crate) fn load_manifest(root: &Path) -> anyhow::Result<AppManifests> {
+pub fn load_manifest(root: &Path) -> anyhow::Result<AppManifests> {
     let layout = PortableLayout::new(root);
     let Some(source) = layout.manifest_source() else {
         anyhow::bail!(

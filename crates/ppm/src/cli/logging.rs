@@ -10,25 +10,14 @@ use std::fmt;
 use std::path::Path;
 use tracing::{Event, Level, Subscriber};
 use tracing_appender::non_blocking::WorkerGuard;
-use tracing_appender::rolling::{RollingFileAppender, Rotation};
+use tracing_subscriber::Layer;
 use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::SubscriberInitExt;
-use tracing_subscriber::{EnvFilter, Layer};
 
-use ppm::core::layout::PortableLayout;
-
-/// Environment variable holding the `tracing` filter for the log file. The injected engine reads
-/// the same variable for `redirector.log`, so one setting raises or lowers both files.
-const FILE_FILTER_VAR: &str = "PPM_LOG";
-const DEFAULT_FILE_FILTER: &str = "info";
-
-// Why: one file per day, a week of history - enough to cover the run before "it broke yesterday"
-//      while keeping the portable volume's log directory bounded. Raise it if support requests
-//      routinely need older runs.
-const RETAINED_LOG_FILES: usize = 7;
+use ppm::core::log_file::LogFile;
 
 /// How much the console shows, chosen by `--quiet` / `--verbose`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,8 +40,7 @@ impl ConsoleVerbosity {
 /// Installs the global subscriber. The returned guard flushes the file sink when dropped, so the
 /// caller holds it until the process is about to exit.
 ///
-/// The file sink is attached only when `root` already carries a `.ppm` directory: a command run
-/// outside a portable root must not create one as a side effect of logging.
+/// The file sink is attached only inside a portable root.
 pub(crate) fn init(root: &Path, verbosity: ConsoleVerbosity) -> Result<Option<WorkerGuard>> {
     let console = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
@@ -61,29 +49,16 @@ pub(crate) fn init(root: &Path, verbosity: ConsoleVerbosity) -> Result<Option<Wo
             verbosity.level(),
         ));
 
-    let ppm_dir = PortableLayout::new(root).ppm_dir();
-    let (file, guard) = if ppm_dir.is_dir() {
-        // Why create it first: the appender prunes old files by listing the directory as it
-        // opens, and reports a missing one on stderr itself rather than through an error.
-        let logs_dir = ppm_dir.join("logs");
-        std::fs::create_dir_all(&logs_dir)
-            .with_context(|| format!("Failed to create '{}'", logs_dir.display()))?;
-        let appender = RollingFileAppender::builder()
-            .rotation(Rotation::DAILY)
-            .filename_prefix("ppm")
-            .filename_suffix("log")
-            .max_log_files(RETAINED_LOG_FILES)
-            .build(&logs_dir)
-            .context("Failed to open the log file under .ppm/logs")?;
-        let (writer, guard) = tracing_appender::non_blocking(appender);
-        let layer = tracing_subscriber::fmt::layer()
-            .with_writer(writer)
-            .with_ansi(false)
-            .with_target(false)
-            .with_filter(file_filter()?);
-        (Some(layer), Some(guard))
-    } else {
-        (None, None)
+    let (file, guard) = match LogFile::open(root, "ppm")? {
+        Some(log) => {
+            let layer = tracing_subscriber::fmt::layer()
+                .with_writer(log.writer)
+                .with_ansi(false)
+                .with_target(false)
+                .with_filter(log.filter);
+            (Some(layer), Some(log.guard))
+        }
+        None => (None, None),
     };
 
     tracing_subscriber::registry()
@@ -92,17 +67,6 @@ pub(crate) fn init(root: &Path, verbosity: ConsoleVerbosity) -> Result<Option<Wo
         .try_init()
         .context("Failed to install the logger")?;
     Ok(guard)
-}
-
-/// The file sink's filter: `PPM_LOG` when set, the documented default when absent. A value
-/// that is set but malformed is an error rather than a silent fallback to the default.
-fn file_filter() -> Result<EnvFilter> {
-    match std::env::var(FILE_FILTER_VAR) {
-        Ok(directive) => EnvFilter::try_new(&directive)
-            .with_context(|| format!("{FILE_FILTER_VAR}='{directive}' is not a valid log filter")),
-        Err(std::env::VarError::NotPresent) => Ok(EnvFilter::new(DEFAULT_FILE_FILTER)),
-        Err(error) => Err(error).with_context(|| format!("{FILE_FILTER_VAR} is not valid Unicode")),
-    }
 }
 
 /// Console lines read like the CLI's own output: an informational message is printed as is,

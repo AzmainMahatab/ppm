@@ -38,6 +38,12 @@ impl CpuArch {
         }
     }
 
+    /// Whether a `host` runs applications built for this architecture: Windows on ARM64 emulates
+    /// x64, and not the other way round.
+    pub fn runs_on(self, host: Self) -> bool {
+        self == host || host == Self::Arm64
+    }
+
     pub fn all() -> &'static [Self] {
         &[Self::X64, Self::Arm64]
     }

@@ -41,11 +41,15 @@ serde-saphyr.workspace = true
 sevenz-rust2 = { workspace = true, features = ["util", "bzip2", "ppmd"] }
 tar.workspace = true
 tempfile.workspace = true
+thiserror.workspace = true
 tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
     "Win32_System_Threading",
     "Win32_System_Environment",
     "Win32_System_SystemInformation",

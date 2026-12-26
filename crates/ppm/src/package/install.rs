@@ -1,19 +1,50 @@
+//! Installing and refreshing applications: what to process, in which order, and the steps each one
+//! goes through. The caller watches through an [`InstallObserver`], so the same cycle serves a
+//! console and a window.
+
 use std::collections::HashSet;
+use std::ops::ControlFlow;
 use std::path::Path;
 
-use ppm::core::arch::CpuArch;
-use ppm::core::config::{AppDefinition, AppManifests, PackageKind};
-use ppm::engine;
-use ppm::package;
-use ppm::package::http::HttpClients;
+use crate::core::arch::CpuArch;
+use crate::core::config::{AppDefinition, AppManifests, PackageKind};
+use crate::engine;
+use crate::package;
+use crate::package::downloader::DownloadProgress;
+use crate::package::http::HttpClients;
+
+/// Where the application being processed stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallStage {
+    CheckingRelease,
+    Downloading(DownloadProgress),
+    Unpacking,
+}
+
+/// Watches an install cycle, and can end it.
+pub trait InstallObserver {
+    fn step_started(&self, _step: &CycleStep, _app: &AppDefinition) {}
+
+    fn stage_changed(&self, _stage: InstallStage) {}
+
+    fn step_finished(&self, _step: &CycleStep, _outcome: &anyhow::Result<InstallOutcome>) {}
+
+    /// Asked while an application downloads and before each one starts. An application is never
+    /// abandoned while it is being unpacked, so what is installed stays whole.
+    fn is_cancelled(&self) -> bool {
+        false
+    }
+}
+
+/// The observer asked for the cycle to end.
+#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[error("Cancelled")]
+pub struct Cancelled;
 
 /// Resolves the dependency-closed install/update order for the target application.
 ///
 /// Dependencies are emitted before dependents; cycles are rejected outright.
-pub(crate) fn resolve_install_order(
-    manifests: &AppManifests,
-    target_app_id: &str,
-) -> anyhow::Result<Vec<String>> {
+pub fn resolve_install_order(manifests: &AppManifests, target_app_id: &str) -> anyhow::Result<Vec<String>> {
     let mut order = Vec::new();
     let mut visited = HashSet::new();
     let mut visiting = HashSet::new();
@@ -112,7 +143,7 @@ fn declared_extension(kind: PackageKind) -> &'static str {
 
 /// What to do about an application that is already installed for the target architecture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ReinstallPolicy {
+pub enum ReinstallPolicy {
     /// Leave it alone when its installed version already matches the latest release. This is
     /// what both `install` and `update` do: installing something already current is a refresh,
     /// and re-downloading it would be pure cost.
@@ -123,7 +154,7 @@ pub(crate) enum ReinstallPolicy {
 
 /// What happened to one application for one architecture.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum InstallOutcome {
+pub enum InstallOutcome {
     Installed { version: String },
     AlreadyCurrent { version: String },
     Unsupported,
@@ -141,13 +172,14 @@ fn is_already_current(policy: ReinstallPolicy, installed: Option<&str>, availabl
 }
 
 /// Installs or refreshes a single application: resolve, fetch, download, extract, sanitize.
-pub(crate) fn install_app(
+pub fn install_app(
     clients: &HttpClients,
     root: &Path,
     app_id: &str,
     app_def: &AppDefinition,
     arch: CpuArch,
     policy: ReinstallPolicy,
+    observer: &dyn InstallObserver,
 ) -> anyhow::Result<InstallOutcome> {
     if !app_def.is_supported_on_arch(arch) {
         return Ok(InstallOutcome::Unsupported);
@@ -165,6 +197,7 @@ pub(crate) fn install_app(
     // Why once: the update path used to check the remote version here and then call an
     // installer that checked it again, paying two round trips per application to learn the
     // same answer.
+    observer.stage_changed(InstallStage::CheckingRelease);
     tracing::info!("• Checking online release for {}...", arch.as_str());
     let release = package::version::check_remote_version(clients, &app_def.version_check, arch)?;
     tracing::info!("• Found version {} at: {}", release.version, release.download_url);
@@ -189,14 +222,25 @@ pub(crate) fn install_app(
     ));
 
     tracing::info!("• Downloading package...");
-    package::downloader::download_file(
+    let downloaded = package::downloader::download_file(
         clients,
         &release.download_url,
         &temp_archive,
         &format!("{} ({})", app_def.name, arch.as_str()),
+        |progress| {
+            observer.stage_changed(InstallStage::Downloading(progress));
+            match observer.is_cancelled() {
+                true => ControlFlow::Break(()),
+                false => ControlFlow::Continue(()),
+            }
+        },
     )?;
+    if downloaded.is_break() {
+        return Err(Cancelled.into());
+    }
 
     // 3. Extract to target directory: Apps/<arch>/<target_dir>
+    observer.stage_changed(InstallStage::Unpacking);
     let target_dir = app_def.app_dir_for_arch(root, arch);
     tracing::info!("• Unpacking to '{}'...", target_dir.display());
     package::extractor::extract_package(
@@ -228,14 +272,14 @@ pub(crate) fn install_app(
 
 /// One application to process for one architecture.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CycleStep {
-    pub(crate) arch: CpuArch,
-    pub(crate) app_id: String,
+pub struct CycleStep {
+    pub arch: CpuArch,
+    pub app_id: String,
 }
 
 /// What `install` processes: `app` (or every application) and its dependencies, dependencies
 /// first, for each architecture.
-pub(crate) fn install_plan(
+pub fn install_plan(
     manifests: &AppManifests,
     app: &str,
     archs: &[CpuArch],
@@ -254,7 +298,7 @@ pub(crate) fn install_plan(
 
 /// Which applications `update` refreshes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum UpdateTarget<'a> {
+pub enum UpdateTarget<'a> {
     /// One named application.
     App(&'a str),
     /// Every installed application.
@@ -268,7 +312,7 @@ pub(crate) enum UpdateTarget<'a> {
 /// `install` brings an application (and its dependencies) onto the root; `update` only refreshes
 /// what is already there. A named application installed for none of the architectures is an
 /// error that points at `install`, rather than an install the user did not ask for.
-pub(crate) fn update_plan(
+pub fn update_plan(
     root: &Path,
     manifests: &AppManifests,
     target: UpdateTarget<'_>,
@@ -319,18 +363,25 @@ pub(crate) fn update_plan(
 /// They differ in *what* they process (see [`install_plan`] and [`update_plan`]), not in how one
 /// application is refreshed. The copies of this loop had already drifted once: the update loop
 /// swallowed a failed remote check and still reported success, so `ppm update all` exited 0 with
-/// nothing updated. One cycle attempts every step and then reports what failed.
-pub(crate) fn run_install_cycle(
+/// nothing updated. One cycle attempts every step and then reports what failed. When the observer
+/// cancels, the cycle ends there with [`Cancelled`], keeping what it has installed.
+pub fn run_install_cycle(
     clients: &HttpClients,
     root: &Path,
     manifests: &AppManifests,
     plan: &[CycleStep],
     policy: ReinstallPolicy,
+    observer: &dyn InstallObserver,
 ) -> anyhow::Result<()> {
     let mut failures: Vec<String> = Vec::new();
     let mut current_arch = None;
+    let mut cancelled = false;
 
     for step in plan {
+        if cancelled || observer.is_cancelled() {
+            cancelled = true;
+            break;
+        }
         if current_arch != Some(step.arch) {
             tracing::info!("Targeting architecture [{}]", step.arch.as_str());
             current_arch = Some(step.arch);
@@ -341,7 +392,10 @@ pub(crate) fn run_install_cycle(
             .expect("invariant: plans only name applications the manifest defines");
         let arch = step.arch;
 
-        match install_app(clients, root, &step.app_id, app_def, arch, policy) {
+        observer.step_started(step, app_def);
+        let outcome = install_app(clients, root, &step.app_id, app_def, arch, policy, observer);
+        observer.step_finished(step, &outcome);
+        match outcome {
             Ok(InstallOutcome::Installed { version }) => tracing::info!(
                 "✓ Successfully installed {} [{}] (v{version})",
                 app_def.name,
@@ -357,6 +411,7 @@ pub(crate) fn run_install_cycle(
                 app_def.name,
                 arch.as_str()
             ),
+            Err(error) if error.is::<Cancelled>() => cancelled = true,
             Err(error) => {
                 // Keep going so one unreachable endpoint does not strand every other
                 // application, but remember it: the cycle must not report success.
@@ -368,6 +423,9 @@ pub(crate) fn run_install_cycle(
 
     engine::launcher::generate_launchers(root, manifests)?;
 
+    if cancelled {
+        return Err(Cancelled.into());
+    }
     if !failures.is_empty() {
         anyhow::bail!(
             "{} of the requested applications failed:\n  - {}",
@@ -385,7 +443,7 @@ mod install_over_https;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ppm::core::config::AppManifests;
+    use crate::core::config::AppManifests;
     use serde_json::json;
 
     fn manifest(apps: serde_json::Value) -> AppManifests {
