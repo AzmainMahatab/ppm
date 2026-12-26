@@ -1,3 +1,4 @@
+pub mod app_list;
 pub mod arch;
 pub mod assets;
 pub mod config;

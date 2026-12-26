@@ -29,12 +29,14 @@ comfy-table.workspace = true
 flate2.workspace = true
 indicatif.workspace = true
 injection = { path = "../injection" }
+minisign-verify.workspace = true
 msi.workspace = true
 portable-profile = { path = "../profile" }
 object = { workspace = true, features = ["read_core", "pe", "std"] }
 regex.workspace = true
 reqwest = { workspace = true, features = ["blocking", "json"] }
 schemars.workspace = true
+semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde-saphyr.workspace = true
@@ -71,6 +73,7 @@ engine-x64 = { path = "../engine-x64" }
 
 [dev-dependencies]
 jsonschema = "0.67"
+minisign.workspace = true
 # Tests build their own installer archives.
 sevenz-rust2 = { workspace = true, features = ["compress"] }
 # The e2e harness seeds and inspects the real registry around each virtualized probe run.

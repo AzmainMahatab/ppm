@@ -4,10 +4,10 @@ use ppm::core::arch::ArchTarget;
 use ppm::engine::launcher;
 use ppm::package::removal;
 
-use ppm::core::root::load_manifest;
+use ppm::core::app_list::AppList;
 
 pub(crate) fn run(root: &Path, app: &str, arch: ArchTarget) -> anyhow::Result<()> {
-    let manifests = load_manifest(root)?;
+    let manifests = AppList::read(root)?.manifests;
     removal::uninstall(root, &manifests, app, &arch.resolve())?;
 
     let app_def = manifests

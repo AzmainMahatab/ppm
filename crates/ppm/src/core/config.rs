@@ -57,6 +57,10 @@ pub struct AppDefinition {
     pub description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub homepage: Option<String>,
+    /// The oldest `ppm` that can use a catalog entry: an older one offers it only as needing
+    /// that version. Has no effect in a user's own `apps.json`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requires_ppm: Option<semver::Version>,
     pub target_dir: RelativePath,
     pub executable: RelativePath,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -237,12 +241,8 @@ impl AppManifests {
     pub fn load_from_file(path: &Path) -> anyhow::Result<Self> {
         let content = fs::read_to_string(path)
             .with_context(|| format!("Failed to read manifest '{}'", path.display()))?;
-        let manifests: Self = serde_json::from_str(&content)
-            .with_context(|| format!("Failed to parse manifest '{}'", path.display()))?;
-        manifests
-            .check_references()
-            .with_context(|| format!("Invalid manifest '{}'", path.display()))?;
-        Ok(manifests)
+        serde_json::from_str(&content)
+            .with_context(|| format!("Failed to parse manifest '{}'", path.display()))
     }
 
     /// Checks what the type model alone cannot: that every app id is safe as a launcher name and
@@ -257,7 +257,7 @@ impl AppManifests {
             for dependency in app.dependencies.iter().flatten() {
                 if !self.apps.contains_key(dependency) {
                     anyhow::bail!(
-                        "App '{app_id}' depends on '{dependency}', which apps.json does not define"
+                        "App '{app_id}' depends on '{dependency}', which neither apps.json nor the catalog defines"
                     );
                 }
             }
@@ -272,7 +272,7 @@ impl AppManifests {
 /// The id becomes a file name in the root (`<id>.bat`) and text inside that batch script, where
 /// characters such as `&`, `|`, `%` or `"` are commands rather than text. Restricting ids to
 /// characters with no meaning to cmd.exe or the file system keeps both uses safe by construction.
-fn is_valid_app_id(id: &str) -> bool {
+pub(crate) fn is_valid_app_id(id: &str) -> bool {
     !id.is_empty()
         && id
             .chars()
@@ -282,7 +282,6 @@ fn is_valid_app_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::assets::DEFAULT_APPS_JSON;
 
     #[test]
     fn unknown_fields_are_rejected_at_every_level() {
@@ -385,19 +384,6 @@ mod tests {
             generated, tracked,
             "manifests/apps.schema.json is stale: regenerate it by running `ppm init` at the repo root"
         );
-    }
-
-    #[test]
-    fn default_manifest_satisfies_the_tracked_schema() {
-        let schema_json = include_str!("../../../../manifests/apps.schema.json");
-        let schema_value: serde_json::Value =
-            serde_json::from_str(schema_json).expect("invariant: tracked schema is valid JSON");
-        let validator = jsonschema::validator_for(&schema_value).expect("invariant: tracked schema compiles");
-        let default_value: serde_json::Value =
-            serde_json::from_str(DEFAULT_APPS_JSON).expect("invariant: default manifest is valid JSON");
-        validator
-            .validate(&default_value)
-            .expect("default manifest must satisfy the tracked schema");
     }
 
     #[test]

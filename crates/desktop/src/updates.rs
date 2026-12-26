@@ -6,8 +6,10 @@ use std::thread;
 
 use anyhow::Result;
 use gpui_kit::SharedString;
+use ppm::core::app_list::AppList;
 use ppm::core::arch::CpuArch;
-use ppm::core::config::{AppDefinition, AppManifests};
+use ppm::core::config::AppDefinition;
+use ppm::package::catalog::{self, CatalogSource};
 use ppm::package::http::HttpClients;
 use ppm::package::version::{check_remote_version, detect_local_version};
 
@@ -24,16 +26,29 @@ pub(crate) struct UpdateCheck {
 //      the whole check to a few seconds without opening a connection per application at once.
 const CHECKS_AT_ONCE: usize = 8;
 
-/// Asks for the latest release of every installed application. Blocks.
-pub(crate) fn check(root: &Path, manifests: &AppManifests, host: CpuArch) -> Result<UpdateCheck> {
+/// Downloads the current catalog into the root. Blocks.
+pub(crate) fn refresh_catalog(root: &Path, source: &CatalogSource) -> Result<()> {
+    catalog::refresh(&HttpClients::from_environment()?, root, source)
+}
+
+/// Asks for the latest release of every installed application, going by the current catalog.
+/// Blocks.
+pub(crate) fn check(root: &Path, source: &CatalogSource, host: CpuArch) -> Result<UpdateCheck> {
     let clients = HttpClients::from_environment()?;
-    let installed: Vec<(&String, &AppDefinition, CpuArch)> = manifests
+    let mut check = UpdateCheck::default();
+    if let Err(error) = catalog::refresh(&clients, root, source) {
+        tracing::warn!("{error:#}");
+        check.failures.push(format!("List of apps: {error:#}"));
+    }
+    let list = AppList::read(root)?;
+    let installed: Vec<(&String, &AppDefinition, CpuArch)> = list
+        .manifests
         .apps
         .iter()
+        .filter(|(id, _)| !list.withheld.contains_key(*id))
         .filter_map(|(id, app)| Some((id, app, app.installed_arch_for(root, host)?)))
         .collect();
 
-    let mut check = UpdateCheck::default();
     for group in installed.chunks(CHECKS_AT_ONCE) {
         let releases = thread::scope(|scope| {
             let requests: Vec<_> = group

@@ -24,7 +24,7 @@ pub fn uninstall(
     archs: &[CpuArch],
 ) -> Result<Vec<CpuArch>> {
     let Some(app) = manifests.apps.get(app_id) else {
-        bail!("Application '{app_id}' is not defined in apps.json");
+        bail!("No application '{app_id}' in the catalog or apps.json");
     };
 
     let installed: Vec<CpuArch> = archs

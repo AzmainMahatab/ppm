@@ -154,7 +154,7 @@ fn install_fetches_the_latest_release_over_https_and_swaps_it_in() {
     std::fs::create_dir_all(&app_dir).expect("previous install dir");
     std::fs::write(app_dir.join("from-1.3.0.dll"), b"previous release").expect("previous install file");
 
-    let plan = install_plan(&manifests, APP_ID, &[arch]).expect("plan");
+    let plan = install_plan(&manifests.clone().into(), APP_ID, &[arch]).expect("plan");
     let notebook = Notebook::default();
     let install = || {
         run_install_cycle(
@@ -221,7 +221,7 @@ fn a_cancelled_download_leaves_the_previous_install_and_no_partial_file() {
     let app_dir = manifests.apps[APP_ID].app_dir_for_arch(root.path(), arch);
     std::fs::create_dir_all(&app_dir).expect("previous install dir");
     std::fs::write(app_dir.join("sample.exe"), b"previous release").expect("previous executable");
-    let plan = install_plan(&manifests, APP_ID, &[arch]).expect("plan");
+    let plan = install_plan(&manifests.clone().into(), APP_ID, &[arch]).expect("plan");
 
     let error = run_install_cycle(
         &trusting_the_test_server(),
@@ -255,7 +255,7 @@ fn install_refuses_a_release_host_whose_certificate_the_platform_does_not_trust(
     let root = tempfile::tempdir().expect("temp root");
     let arch = CpuArch::current();
     let manifests = manifest(&server.url("/releases/latest.json"));
-    let plan = install_plan(&manifests, APP_ID, &[arch]).expect("plan");
+    let plan = install_plan(&manifests.clone().into(), APP_ID, &[arch]).expect("plan");
     let platform = HttpClients::new(&TrustRoots::Platform).expect("build HTTP clients");
 
     let outcome = run_install_cycle(

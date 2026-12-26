@@ -51,13 +51,17 @@ hex = "0.4"
 # Why defaults off: the window scales pictures and reads no image files.
 image = { version = "0.25", default-features = false }
 indicatif = "0.18"
+# Why: signs the test catalogs; the verifier below cannot sign.
+minisign = "0.11"
+minisign-verify = "0.3"
 msi = "0.11"
 # Why defaults off: ppm only reads PE headers; the writers and other formats are dead weight.
 object = { version = "0.41", default-features = false }
 parking_lot = "0.13"
 regex = "1.13"
 reqwest = "0.13"
-schemars = "1.2"
+schemars = { version = "1.2", features = ["semver1"] }
+semver = { version = "1.0", features = ["serde"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde-saphyr = "3.2"

@@ -6,14 +6,21 @@ use std::time::Duration;
 
 use gpui_kit::test::{TestAppContextExt as _, TestWindowExt as _};
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, TestAppContext, Window, WindowOptions};
+use ppm::core::app_list::HeldCatalog;
 use ppm::core::arch::CpuArch;
 use ppm::core::layout::PortableLayout;
+use ppm::package::catalog::CatalogSource;
 
 use super::MainWindow;
 
 /// On the test's own clock, which stands still while files are read. Each 10 ms of it draw the
 /// window once, so a failing wait takes a minute or so.
 const PATIENCE: Duration = Duration::from_secs(5);
+
+/// Nothing listens on the discard port of this computer, so a download fails at once.
+fn unreachable_catalog() -> CatalogSource {
+    CatalogSource::new("https://127.0.0.1:9/catalog-v1.json", Vec::new())
+}
 
 /// A root whose manifest offers two applications and an engine, with `installed` in place.
 fn portable_root(installed: &[&str]) -> tempfile::TempDir {
@@ -29,7 +36,7 @@ fn portable_root(installed: &[&str]) -> tempfile::TempDir {
     let manifest = serde_json::json!({ "apps": {
         "alpha": app("Alpha"), "beta": app("Beta"), "engine": engine
     }});
-    let path = PortableLayout::new(root.path()).deployed_manifest();
+    let path = PortableLayout::new(root.path()).own_apps();
     std::fs::create_dir_all(path.parent().expect("parent")).expect(".ppm");
     std::fs::write(&path, manifest.to_string()).expect("manifest");
     for name in installed {
@@ -53,7 +60,7 @@ async fn open_window(cx: &mut TestAppContext, root: &Path) -> AnyWindowHandle {
         crate::theme::init(cx);
         super::bind_keys(cx);
         gpui_kit::open_window(WindowOptions::default(), cx, move |window, cx| {
-            cx.new(|cx| MainWindow::new(root, window, cx))
+            cx.new(|cx| MainWindow::new(root, unreachable_catalog(), window, cx))
         })
     });
     let (window, _) = opened.await.expect("the window opens");
@@ -132,11 +139,37 @@ async fn an_empty_folder_is_set_up_from_the_window(cx: &mut TestAppContext) {
     window
         .update(cx, |_, window, cx| window.click("set-up", cx))
         .expect("window");
-    // The catalog appears once the folder holds a manifest.
+    // Set up without a connection: the page says what is missing and offers to try again.
     cx.wait_for(window, PATIENCE, |window, _| {
-        window.try_find("install-firefox").is_some()
+        window.try_find("refresh-catalog").is_some()
     })
     .await;
 
-    assert!(PortableLayout::new(root.path()).deployed_manifest().is_file());
+    assert!(PortableLayout::new(root.path()).own_apps().is_file());
+}
+
+#[gpui_kit::test]
+async fn an_application_for_a_newer_ppm_is_shown_without_a_way_to_install_it(cx: &mut TestAppContext) {
+    let root = portable_root(&[]);
+    let catalog: HeldCatalog = serde_json::from_value(serde_json::json!({
+        "published": 1, "kept": {},
+        "apps": {"future": {"name": "Future", "requires_ppm": "999.0.0"}}
+    }))
+    .expect("catalog");
+    catalog.write(root.path()).expect("catalog file");
+    let window = open_window(cx, root.path()).await;
+    cx.wait_for(window, PATIENCE, |window, _| {
+        window.try_find("go-to-add-apps").is_some()
+    })
+    .await;
+
+    act(cx, window, |window, cx| window.click("go-to-add-apps", cx));
+    window
+        .update(cx, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("install-alpha").is_some());
+            assert!(window.try_find("app-future").is_some(), "it is listed");
+            assert!(window.try_find("install-future").is_none());
+        })
+        .expect("window");
 }

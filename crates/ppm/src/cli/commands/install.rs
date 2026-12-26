@@ -4,7 +4,8 @@ use ppm::core::arch::{ArchTarget, CpuArch};
 use ppm::package::http::HttpClients;
 
 use crate::cli::progress::ConsoleProgress;
-use ppm::core::root::load_manifest;
+use ppm::core::app_list::AppList;
+use ppm::package::catalog::{self, CatalogSource};
 use ppm::package::install::{ReinstallPolicy, install_plan, run_install_cycle};
 
 pub(crate) fn run(root: &Path, app: &str, arch: Option<ArchTarget>, force: bool) -> anyhow::Result<()> {
@@ -19,13 +20,14 @@ pub(crate) fn run(root: &Path, app: &str, arch: Option<ArchTarget>, force: bool)
         false => ReinstallPolicy::SkipWhenCurrent,
     };
 
-    let manifests = load_manifest(root)?;
-    let plan = install_plan(&manifests, app, &target_archs)?;
     let clients = HttpClients::from_environment()?;
+    catalog::refresh_or_keep(&clients, root, &CatalogSource::official());
+    let list = AppList::read(root)?;
+    let plan = install_plan(&list, app, &target_archs)?;
     run_install_cycle(
         &clients,
         root,
-        &manifests,
+        &list.manifests,
         &plan,
         policy,
         &ConsoleProgress::default(),

@@ -2,10 +2,10 @@ use std::path::Path;
 
 use ppm::engine;
 
-use ppm::core::root::load_manifest;
+use ppm::core::app_list::AppList;
 
 pub(crate) fn run(root: &Path, app: &str) -> anyhow::Result<()> {
-    let manifests = load_manifest(root)?;
+    let manifests = AppList::read(root)?.manifests;
 
     if app == "all" {
         let generated = engine::launcher::generate_launchers(root, &manifests)?;
@@ -17,7 +17,7 @@ pub(crate) fn run(root: &Path, app: &str) -> anyhow::Result<()> {
     }
 
     let Some(app_def) = manifests.apps.get(app) else {
-        anyhow::bail!("App '{app}' not found in apps.json");
+        anyhow::bail!("No application '{app}' in the catalog or apps.json");
     };
     let file_name = engine::launcher::write_launcher(root, app, app_def)?;
     tracing::info!("✓ Generated root launcher: {file_name}");

@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::SharedString;
+use ppm::core::app_list::AppList;
 use ppm::core::arch::CpuArch;
-use ppm::core::config::{AppDefinition, AppManifests};
+use ppm::core::config::AppDefinition;
 use ppm::engine::launcher::generate_launchers;
 use ppm::package::http::HttpClients;
 use ppm::package::install::{
@@ -66,16 +67,16 @@ impl Job {
     pub(crate) fn run(
         &self,
         root: &Path,
-        manifests: &AppManifests,
+        list: &AppList,
         host: CpuArch,
         cancel: CancelFlag,
         progress: UnboundedSender<Progress>,
     ) -> JobOutcome {
         let reporter = Reporter::new(cancel, progress);
         let result = match self.task {
-            Task::Install => self.install(root, manifests, host, &reporter),
-            Task::Update => self.update(root, manifests, &reporter),
-            Task::Uninstall => self.uninstall(root, manifests),
+            Task::Install => self.install(root, list, host, &reporter),
+            Task::Update => self.update(root, list, &reporter),
+            Task::Uninstall => self.uninstall(root, list),
         };
         match result {
             Ok(()) => JobOutcome::Done,
@@ -87,49 +88,38 @@ impl Job {
         }
     }
 
-    fn install(
-        &self,
-        root: &Path,
-        manifests: &AppManifests,
-        host: CpuArch,
-        reporter: &Reporter,
-    ) -> Result<()> {
-        let arch = manifests
+    fn install(&self, root: &Path, list: &AppList, host: CpuArch, reporter: &Reporter) -> Result<()> {
+        let arch = list
+            .manifests
             .apps
             .get(self.app_id.as_ref())
             .and_then(|app| app.best_arch_for(host))
             .with_context(|| format!("{} has no version for this computer", self.app_name))?;
-        let plan = install_plan(manifests, &self.app_id, &[arch])?;
-        self.run_cycle(root, manifests, &plan, reporter)
+        let plan = install_plan(list, &self.app_id, &[arch])?;
+        self.run_cycle(root, list, &plan, reporter)
     }
 
-    fn update(&self, root: &Path, manifests: &AppManifests, reporter: &Reporter) -> Result<()> {
+    fn update(&self, root: &Path, list: &AppList, reporter: &Reporter) -> Result<()> {
         let target = UpdateTarget::App(&self.app_id);
-        let plan = update_plan(root, manifests, target, CpuArch::all())?;
-        self.run_cycle(root, manifests, &plan, reporter)
+        let plan = update_plan(root, list, target, CpuArch::all())?;
+        self.run_cycle(root, list, &plan, reporter)
     }
 
-    fn run_cycle(
-        &self,
-        root: &Path,
-        manifests: &AppManifests,
-        plan: &[CycleStep],
-        reporter: &Reporter,
-    ) -> Result<()> {
+    fn run_cycle(&self, root: &Path, list: &AppList, plan: &[CycleStep], reporter: &Reporter) -> Result<()> {
         let clients = HttpClients::from_environment()?;
         run_install_cycle(
             &clients,
             root,
-            manifests,
+            &list.manifests,
             plan,
             ReinstallPolicy::SkipWhenCurrent,
             reporter,
         )
     }
 
-    fn uninstall(&self, root: &Path, manifests: &AppManifests) -> Result<()> {
-        removal::uninstall(root, manifests, &self.app_id, CpuArch::all())?;
-        generate_launchers(root, manifests).map(drop)
+    fn uninstall(&self, root: &Path, list: &AppList) -> Result<()> {
+        removal::uninstall(root, &list.manifests, &self.app_id, CpuArch::all())?;
+        generate_launchers(root, &list.manifests).map(drop)
     }
 }
 

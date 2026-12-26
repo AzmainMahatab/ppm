@@ -1,4 +1,5 @@
-use crate::core::assets::{DEFAULT_APPS_JSON, ENGINE_FILES};
+use crate::core::app_list::replace_json;
+use crate::core::assets::ENGINE_FILES;
 use crate::core::layout::PortableLayout;
 use crate::core::schema::write_schema_artifacts;
 use anyhow::{Context, bail};
@@ -8,7 +9,7 @@ use std::path::Path;
 pub fn init_environment(root: &Path) -> anyhow::Result<()> {
     scaffold_directories(root)?;
     deploy_engines(root)?;
-    ensure_default_config(root)?;
+    ensure_own_apps(root)?;
     regenerate_schema(root)?;
 
     Ok(())
@@ -76,17 +77,14 @@ fn remove_single_build_engine(lib_dir: &Path) -> anyhow::Result<()> {
     }
 }
 
-// Intention: Seed configuration exactly once; user-authored manifests are authoritative.
-fn ensure_default_config(root: &Path) -> anyhow::Result<()> {
-    let apps_json_path = PortableLayout::new(root).deployed_manifest();
-    let config_is_absent = !apps_json_path.exists();
-
-    if config_is_absent {
-        fs::write(&apps_json_path, DEFAULT_APPS_JSON)
-            .with_context(|| format!("Failed to initialize '{}'", apps_json_path.display()))?;
-        tracing::info!("✓ Initialized .ppm/apps.json (default configuration)");
+/// Creates the user's own, still empty list. One that exists is the user's and stays as it is.
+fn ensure_own_apps(root: &Path) -> anyhow::Result<()> {
+    let own_apps = PortableLayout::new(root).own_apps();
+    if !own_apps.exists() {
+        let empty = serde_json::json!({ "$schema": "./apps.schema.json", "apps": {} });
+        replace_json(&own_apps, &empty)?;
+        tracing::info!("✓ Initialized .ppm/apps.json (your own applications)");
     }
-
     Ok(())
 }
 
@@ -101,6 +99,7 @@ fn regenerate_schema(root: &Path) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::app_list::AppList;
 
     #[test]
     fn init_scaffolds_directories_deploys_engine_and_seeds_config() {
@@ -134,9 +133,10 @@ mod tests {
                 .join(engine.file_name);
             assert_eq!(std::fs::read(&path).unwrap(), engine.bytes, "{}", path.display());
         }
-        assert_eq!(
-            std::fs::read_to_string(root.path().join(".ppm/apps.json")).unwrap(),
-            DEFAULT_APPS_JSON
+        let list = AppList::read(root.path()).unwrap();
+        assert!(
+            list.manifests.apps.is_empty(),
+            "the applications come from the catalog"
         );
         assert!(root.path().join(".ppm/apps.schema.json").is_file());
     }

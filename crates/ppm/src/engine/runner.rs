@@ -1,3 +1,4 @@
+use crate::core::app_list::AppList;
 use crate::core::arch::CpuArch;
 use crate::core::config::AppManifests;
 use crate::engine::launcher::LaunchStyle;
@@ -239,17 +240,9 @@ fn collect_global_env(
 }
 
 fn resolve_managed_app(root: &Path, app_id: &str, host_arch: CpuArch) -> Result<ResolvedApp> {
-    let layout = crate::core::layout::PortableLayout::new(root);
-    let Some(manifest_path) = layout.manifest_source() else {
-        bail!(
-            "Manifest file not found at '{}'. Run 'ppm init' to generate default configuration.",
-            layout.deployed_manifest().display()
-        );
-    };
-
-    let manifests = AppManifests::load_from_file(&manifest_path)?;
+    let manifests = AppList::read(root)?.manifests;
     let Some(app_def) = manifests.apps.get(app_id) else {
-        bail!("Application '{app_id}' not found in apps.json");
+        bail!("No application '{app_id}' in the catalog or apps.json");
     };
 
     // Determine effective architecture: prefer native host arch, fallback to x64 on ARM64 if available
@@ -299,7 +292,7 @@ fn verify_dependencies(
         let dep_def = manifests
             .apps
             .get(dep)
-            .expect("invariant: AppManifests::load_from_file rejects undefined dependencies");
+            .expect("invariant: AppList::read rejects undefined dependencies");
         if !dep_def.is_installed_for_arch(root, arch) {
             bail!(
                 "Required dependency '{}' is not installed for [{}]. Run 'ppm install {}' first.",
@@ -511,6 +504,7 @@ mod tests {
                         name: "WebView2".to_string(),
                         description: None,
                         homepage: None,
+                        requires_ppm: None,
                         target_dir: RelativePath::try_from("WebView2".to_string())
                             .expect("invariant: literal is relative"),
                         executable: RelativePath::try_from("msedgewebview2.exe".to_string())
@@ -540,6 +534,7 @@ mod tests {
                         name: "Plain".to_string(),
                         description: None,
                         homepage: None,
+                        requires_ppm: None,
                         target_dir: RelativePath::try_from("Plain".to_string())
                             .expect("invariant: literal is relative"),
                         executable: RelativePath::try_from("plain.exe".to_string())

@@ -8,7 +8,7 @@ The portable root is resolved with strict precedence:
 
 1. `PPM_ROOT` environment variable, if it names an existing directory.
 2. The current working directory, if it carries a portable environment
-   (`.ppm/apps.json` or `manifests/apps.json` exists).
+   (`.ppm/apps.json` exists).
 3. The executable's directory, walked up from known engine layouts
    (`.ppm`, `Engine`, `lib`, `dist` parents; `release`/`debug` grandparent).
 
@@ -16,24 +16,44 @@ All subsequent paths (`.ppm/`, `Apps/`, `Home/`) are relative to this root.
 
 ## 2. Manifest Contract
 
-`apps.json` (deployed at `.ppm/apps.json`, schema at `.ppm/apps.schema.json`)
-defines applications:
+A root's applications come from two lists: `.ppm/catalog.json`, the catalog as last downloaded
+(2.2), and `.ppm/apps.json`, the user's own (schema at `.ppm/apps.schema.json`). Where both define
+an id, the user's entry counts. An entry defines an application:
 
 * Identity: unique app id (map key; ASCII letters, digits, `.`, `_`, `-` only, because it names
   the root launcher and is written into it), display `name`, `target_dir`, `executable`.
 * Distribution: `version_check` (remote release endpoint) and `package` (archive type).
 * Optional `dependencies` (list of app ids — must be acyclic) and `post_install`.
 * Optional per-architecture support restrictions.
+* Optional `requires_ppm`: the oldest `ppm` that can use this catalog entry.
 
-`ppm schema` regenerates the JSON Schema via `schemars`; `ppm validate` checks the manifest.
+`ppm schema` regenerates the JSON Schema via `schemars`; `ppm validate` checks both lists
+together.
 
 ### 2.1 Manifest Strictness and Freshness
 
 - Unknown fields are rejected at every level of `apps.json`, `version_check` variants included (`deny_unknown_fields`; each variant is its own struct because serde ignores the attribute on an internally tagged enum): typos fail loudly at load time instead of being silently dropped.
 - Every path a manifest field contributes (`target_dir`, `executable`, `extract_subpath`, `post_install` rules) must be relative and free of `..`, so it cannot leave the directory it is joined onto. Archive entry names are held to the same rule during extraction.
-- Every dependency must name a defined application; `ppm validate` also rejects cycles.
+- Every dependency must name an application of either list; `ppm validate` also rejects cycles.
 - `apps.schema.json` is a derived artifact: generated from the Rust type model by `ppm init`, tracked for editor tooling, and guarded by a drift test - a schema/type mismatch fails the test battery.
-- The shipped default config is `manifests/apps.json` itself, embedded into the binary at build time; `ppm init` seeds roots with that exact file.
+- `ppm init` creates an empty `apps.json` where none exists and never changes one that does. The only change `ppm` makes to it is taking out entries that are exactly what 0.1 or 0.2 wrote there, once the catalog offers them.
+
+### 2.2 The Catalog
+
+The catalog is maintained in [`ppm-catalog`](https://github.com/AzmainMahatab/ppm-catalog) and
+published as `catalog-v1.json` (ADR-010):
+
+```jsonc
+{
+  "catalog": "{\"format\":1,\"published\":1798250000,\"apps\":{…}}", // the signed text
+  "signature": "untrusted comment: …"                               // minisign, Ed25519
+}
+```
+
+- `init`, `check`, `install` and `update` download it first, and so does the window when *Add apps* is opened (at most once an hour) and when it looks for updates. `run`, `list` and every other command never do. A failed download is a warning, and the command goes on with the catalog the root holds.
+- It is refused, and the root's own kept, unless one of the keys embedded in `ppm` signed exactly this text, its `format` is known, and it was not published before the one the root holds.
+- Entries are read one by one. One whose `requires_ppm` is newer than this `ppm`, or that does not deserialize, is listed as needing a newer `ppm`; the others are unaffected. In the user's `apps.json` a mistake fails the whole file (2.1).
+- For an application that is no longer in the catalog, or whose entry this `ppm` no longer understands, the root keeps the last definition it understood. It can be opened and uninstalled, but not installed or updated.
 
 ## 3. Isolation Boundary Contracts
 
@@ -119,7 +139,8 @@ The host's `OneDrive*` variables are dropped: they name the host user's cloud fo
 ## 4. On-Disk Layout Invariants
 
 ```
-.ppm/apps.json           deployed manifest
+.ppm/apps.json          the user's own applications
+.ppm/catalog.json       the catalog as last downloaded (2.2)
 .ppm/apps.schema.json   generated schema
 .ppm/system/            registry.jsonl (op journal), credentials.json (virtual hives), *.lock (their locks)
 .ppm/lib/<machine>/     redirector64.dll + redirector32.dll per 64-bit machine (deployed by init; ADR-007)
@@ -168,6 +189,9 @@ fails the download rather than silently degrading to an unauthenticated fetch.
 
 Stated plainly: whoever controls the release endpoint controls what `ppm` installs and runs. Point
 the manifest only at endpoints you would trust with code execution.
+
+The catalog chooses those endpoints for every user at once, so HTTPS alone is not enough for it: it
+must also be signed (2.2).
 
 ### 6.2 Install atomicity
 

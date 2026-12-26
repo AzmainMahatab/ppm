@@ -1,6 +1,7 @@
-//! "Add apps": everything the manifest offers, as a list to read.
+//! "Add apps": everything the catalog and the user's own list offer, as a list to read.
 
-use gpui_kit::component::button::Button;
+use gpui_kit::TestSupportExt as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
@@ -8,7 +9,7 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
-use super::{MainWindow, Request};
+use super::{Catalog, MainWindow, Request, view};
 use crate::jobs::{Job, Task};
 use crate::library::{App, Library};
 
@@ -17,6 +18,9 @@ const ACTION_WIDTH: f32 = 150.;
 
 impl MainWindow {
     pub(super) fn render_add_apps(&self, library: &Library, cx: &mut Context<'_, Self>) -> AnyElement {
+        if library.apps.iter().all(|app| app.is_component) {
+            return self.render_no_list(cx);
+        }
         let query = self.query(cx);
         let rows: Vec<AnyElement> = library
             .apps
@@ -38,9 +42,39 @@ impl MainWindow {
             .into_any_element()
     }
 
+    /// Shown until the first list of apps has arrived.
+    fn render_no_list(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+        let is_refreshing = matches!(self.catalog, Catalog::Refreshing);
+        let (title, description): (_, SharedString) = match &self.catalog {
+            Catalog::Refreshing => (
+                "Getting the list of apps",
+                "It is downloaded once and then kept in this folder.".into(),
+            ),
+            Catalog::Unreachable(detail) => ("The list of apps could not be downloaded", detail.clone()),
+            Catalog::NotRefreshed | Catalog::Refreshed(_) => (
+                "There is no list of apps yet",
+                "Download it to see what you can add.".into(),
+            ),
+        };
+        view::message(
+            title,
+            description,
+            Button::new("refresh-catalog")
+                .primary()
+                .label("Get the list")
+                .loading(is_refreshing)
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.request(Request::RefreshCatalog, window, cx);
+                })),
+        )
+        .into_any_element()
+    }
+
     fn render_row(&self, app: &App, cx: &mut Context<'_, Self>) -> AnyElement {
         let action = self.render_action(app, cx);
         h_flex()
+            .id(SharedString::from(format!("app-{}", app.id)))
+            .test_support()
             .gap_4()
             .py_3()
             .border_b_1()
@@ -95,6 +129,9 @@ impl MainWindow {
         }
         if app.installed.is_some() {
             return state("Installed".into());
+        }
+        if let Some(withheld) = &app.withheld {
+            return state(withheld.clone());
         }
         if !app.is_available {
             return state("Not for this computer".into());

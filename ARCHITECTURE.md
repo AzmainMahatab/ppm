@@ -12,7 +12,7 @@ Technical specification and architectural design of the `ppm` virtualization sui
 graph TD
     subgraph Distribution["Distribution Layout"]
         PPM["ppm.exe - Master Binary at Root"]
-        PPMDir[".ppm/ (apps.json, system/, lib/, cache/, logs/)"]
+        PPMDir[".ppm/ (catalog.json, apps.json, system/, lib/, cache/, logs/)"]
         HomeDir["Home/ (User Profile)"]
         BatLaunchers["Root .bat Launchers"]
 
@@ -41,7 +41,8 @@ graph TD
 ├── antigravity-manager.bat
 │
 ├── .ppm/                               # Engine runtime data
-│   ├── apps.json                       # Declarative application manifest
+│   ├── catalog.json                    # The application catalog as last downloaded (ADR-010)
+│   ├── apps.json                       # The user's own applications
 │   ├── apps.schema.json                # Generated JSON Schema
 │   │
 │   ├── system/                         # Virtual overlays
@@ -223,14 +224,15 @@ crates/ppm/src/
 │
 ├── core/                           # Core Domain
 │   ├── mod.rs
+│   ├── app_list.rs                 # AppList: the held catalog and the user's list as one
 │   ├── arch.rs                     # CpuArch, ArchTarget & Win32 CPU Detection (GetNativeSystemInfo)
 │   ├── config.rs                   # AppManifests, AppDefinition (serde/schemars), reference checks
 │   ├── layout.rs                   # PortableLayout: the single owner of on-disk locations
 │   ├── log_file.rs                 # The rotating file under .ppm/logs each program writes to
 │   ├── relpath.rs                  # Relative paths confined to their base directory
-│   ├── root.rs                     # Root Resolution & Manifest Loading
+│   ├── root.rs                     # Root Resolution
 │   ├── schema.rs                   # JSON Schema artifact writer
-│   └── assets.rs                   # Embedded per-machine engine builds & default apps.json
+│   └── assets.rs                   # Embedded per-machine engine builds
 │
 ├── engine/                         # Engine Domain
 │   ├── mod.rs
@@ -241,6 +243,7 @@ crates/ppm/src/
 │
 └── package/                        # Package Domain
     ├── mod.rs
+    ├── catalog.rs                  # Catalog download, signature and age checks, hand-over of 0.1/0.2 entries
     ├── pe_info.rs                  # PE Version Header Extractor (GetFileVersionInfoW)
     ├── version.rs                  # Version Resolution & Update Checking
     ├── http.rs                     # HttpClients built once per command (User-Agent, timeouts, trust roots)

@@ -12,6 +12,8 @@ A lightweight portable application runner, virtualization engine, and multi-arch
 
 * **A window** — your applications as icons to open, a catalog to add from, updates and removal,
   in light and dark.
+* **A catalog that stays current** — new and corrected applications arrive by themselves, in a
+  signed list; `ppm` itself need not be downloaded again.
 * **User-Mode Virtualization** — five isolation boundaries enforced via Microsoft Detours:
   Copy-on-Write registry, isolated credential vault, shell known-folder redirection,
   child-process re-injection, and root-scoped process identity (`AppUserModelID` +
@@ -36,7 +38,8 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
 ├── antigravity-manager.bat
 │
 ├── .ppm/                               # Engine runtime data
-│   ├── apps.json                       # Declarative application manifest
+│   ├── catalog.json                    # The application catalog as last downloaded
+│   ├── apps.json                       # Your own applications
 │   ├── apps.schema.json                # Generated JSON Schema
 │   │
 │   ├── system/                         # Virtual overlays
@@ -109,29 +112,16 @@ The same from the command line, with **`ppm.exe`**. If that is all you use, the 
 3. Run your applications: double-click `notepad-plus-plus.bat`, or run
    `ppm.exe run notepad-plus-plus`.
 
-### Shipped Catalog
+### Catalog
 
-| Application | Id |
-| :--- | :--- |
-| 7-Zip | `7zip` |
-| Antigravity IDE, Antigravity Manager | `antigravity`, `antigravity-manager` |
-| Firefox | `firefox` |
-| GitHub CLI | `gh` |
-| KeePassXC | `keepassxc` |
-| Notepad++ | `notepad-plus-plus` |
-| Obsidian | `obsidian` |
-| Paint.NET | `paint-net` |
-| PowerShell 7 | `powershell` |
-| PuTTY | `putty` |
-| ShareX | `sharex` |
-| SumatraPDF | `sumatrapdf` |
-| Visual Studio Code | `vscode` |
-| VLC | `vlc` |
+Firefox, Visual Studio Code, VLC, KeePassXC and more: `ppm.exe list` shows them all, and each has a
+file in [ppm-catalog](https://github.com/AzmainMahatab/ppm-catalog/tree/main/apps), where
+applications are added. `ppm` downloads the list when a folder is set up, when it installs or updates
+and when it looks for updates, and refuses one that is not signed by the project.
 
-An update replaces an application's folder, so an application must keep its settings in the user
-profile, which ppm keeps in `Home/`. Portable editions often save beside the executable instead;
-a manifest entry turns that off, usually by listing the edition's marker file under
-`post_install.remove_files`.
+To add an application of your own, or change one of the catalog's, put an entry of the same form
+under `"apps"` in `.ppm/apps.json`. `ppm` never overwrites that file, and your entry counts before
+the catalog's.
 
 ### Verifying a Download
 
@@ -153,8 +143,8 @@ gh attestation verify ppm-v0.1.0-windows-x64.zip --repo AzmainMahatab/ppm
 
 | Command | Description |
 | :--- | :--- |
-| `ppm.exe init` | Idempotent: redeploys the engine DLL and regenerates the schema; never overwrites an existing `apps.json`. Scaffolds `.ppm/system/`, `.ppm/lib/`, `.ppm/cache/`, `.ppm/logs/`, `Apps/x64/`, `Apps/arm64/`, `Home/`. |
-| `ppm.exe check [--arch <x64\|arm64\|all>]` | Queries remote release endpoints for the latest versions. |
+| `ppm.exe init` | Idempotent: redeploys the engine DLL, regenerates the schema and downloads the catalog; never overwrites your `apps.json`. Scaffolds `.ppm/system/`, `.ppm/lib/`, `.ppm/cache/`, `.ppm/logs/`, `Apps/x64/`, `Apps/arm64/`, `Home/`. |
+| `ppm.exe check [--arch <x64\|arm64\|all>]` | Downloads the current catalog, then queries remote release endpoints for the latest versions. |
 | `ppm.exe install <app\|all> [--arch <x64\|arm64\|all>] [--force]` | Downloads and installs applications, resolving dependency DAGs. An application already at the latest release is left alone; `--force` reinstalls it regardless. |
 | `ppm.exe update <app\|--all> [--arch <x64\|arm64\|all>]` | Upgrades already-installed applications to the latest upstream release - one named app, or every installed app with `--all`. Never installs anything new; a named app that is not installed is an error pointing at `install`. |
 | `ppm.exe run <app> [args...]` | Auto-detects host architecture and launches app with lowest-boundary virtualization. |
@@ -164,7 +154,7 @@ gh attestation verify ppm-v0.1.0-windows-x64.zip --repo AzmainMahatab/ppm
 | `ppm.exe link [app\|all]` | Generates 1-click `.bat` root launchers for installed apps - console apps run attached and return their exit code, GUI apps start detached - and removes ppm-generated launchers of apps no longer installed. |
 | `ppm.exe schema` | Regenerates JSON Schema (`apps.schema.json`) via `schemars`. |
 | `ppm.exe -v <command>` / `ppm.exe -q <command>` | Show debug messages / only warnings and errors on the console (given before the command). |
-| `ppm.exe validate` | Validates `apps.json`: strict field parsing, install-relative paths, defined and acyclic dependencies. |
+| `ppm.exe validate` | Validates `apps.json` together with the catalog: strict field parsing, install-relative paths, defined and acyclic dependencies. |
 
 ---
 

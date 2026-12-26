@@ -21,6 +21,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::{AppContext as _, Bounds, SharedString, WindowBounds, WindowOptions, px, size};
 use ppm::core::log_file::LogFile;
 use ppm::core::root::resolve_root;
+use ppm::package::catalog::CatalogSource;
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -62,7 +63,7 @@ fn main() {
             };
             let opened = gpui_kit::open_window(options, cx, move |window, cx| {
                 window.set_window_title(&SharedString::from(NAME));
-                cx.new(|cx| MainWindow::new(root, window, cx))
+                cx.new(|cx| MainWindow::new(root, CatalogSource::official(), window, cx))
             });
             cx.spawn(async move |cx| {
                 // Without a window nothing would show that the program is still there.

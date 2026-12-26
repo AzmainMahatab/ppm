@@ -1,3 +1,4 @@
+pub mod catalog;
 pub mod downloader;
 mod embedded_7z;
 pub mod extractor;

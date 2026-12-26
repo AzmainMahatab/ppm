@@ -5,15 +5,16 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use gpui_kit::{RenderImage, SharedString};
+use ppm::core::app_list::{AppList, Withheld, WithheldReason};
 use ppm::core::arch::CpuArch;
-use ppm::core::config::{AppDefinition, AppManifests};
+use ppm::core::config::AppDefinition;
 use ppm::core::layout::PortableLayout;
 use ppm::package::version::detect_local_version;
 
 use crate::icons::IconCache;
 
 pub(crate) struct Library {
-    pub(crate) manifests: Arc<AppManifests>,
+    pub(crate) list: Arc<AppList>,
     /// Sorted by name.
     pub(crate) apps: Vec<App>,
 }
@@ -29,6 +30,8 @@ pub(crate) struct App {
     pub(crate) is_component: bool,
     /// Whether a build exists that runs on this computer.
     pub(crate) is_available: bool,
+    /// Why it can be neither installed nor updated, in a word or two.
+    pub(crate) withheld: Option<SharedString>,
     pub(crate) installed: Option<Installed>,
 }
 
@@ -47,24 +50,35 @@ impl Library {
         icons: &mut IconCache,
         icon_size: u32,
     ) -> Result<Option<Self>> {
-        let Some(source) = PortableLayout::new(root).manifest_source() else {
+        if !PortableLayout::new(root).carries_portable_environment() {
             return Ok(None);
-        };
-        let manifests = AppManifests::load_from_file(&source)?;
-        let mut apps: Vec<App> = manifests
-            .apps
-            .iter()
-            .map(|(id, app)| App::read(root, host, id, app, icons, icon_size))
+        }
+        let list = AppList::read(root)?;
+        let mut apps: Vec<App> = list
+            .listed(root)
+            .map(|(id, app)| App {
+                withheld: list.withheld.get(id).map(withheld_label),
+                ..App::read(root, host, id, app, icons, icon_size)
+            })
+            .chain(list.unknown().map(|(id, withheld)| App::unknown(id, withheld)))
             .collect();
         apps.sort_by_key(|app| app.name.to_lowercase());
         Ok(Some(Self {
-            manifests: Arc::new(manifests),
+            list: Arc::new(list),
             apps,
         }))
     }
 
     pub(crate) fn app(&self, id: &str) -> Option<&App> {
         self.apps.iter().find(|app| app.id == id)
+    }
+}
+
+fn withheld_label(withheld: &Withheld) -> SharedString {
+    match &withheld.reason {
+        WithheldReason::NoLongerOffered => "No more updates".into(),
+        WithheldReason::NeedsNewerPpm(Some(version)) => format!("Needs ppm {version}").into(),
+        WithheldReason::NeedsNewerPpm(None) => "Needs a newer ppm".into(),
     }
 }
 
@@ -89,7 +103,22 @@ impl App {
             homepage: app.homepage.clone().map(SharedString::from),
             is_component: app.global_env.is_some(),
             is_available: app.best_arch_for(host).is_some(),
+            withheld: None,
             installed,
+        }
+    }
+
+    /// An application this program cannot do anything with.
+    fn unknown(id: &str, withheld: &Withheld) -> Self {
+        Self {
+            id: SharedString::from(id.to_string()),
+            name: SharedString::from(withheld.name.clone()),
+            description: SharedString::from(withheld.description.clone().unwrap_or_default()),
+            homepage: None,
+            is_component: false,
+            is_available: true,
+            withheld: Some(withheld_label(withheld)),
+            installed: None,
         }
     }
 

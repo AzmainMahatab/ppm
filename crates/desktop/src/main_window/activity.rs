@@ -152,7 +152,7 @@ impl MainWindow {
                 .small()
                 .outline()
                 .label(label)
-                .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
+                .on_click(cx.listener(|this, _, window, cx| this.check_for_updates(window, cx)))
         };
         let found = |text: SharedString| {
             div()

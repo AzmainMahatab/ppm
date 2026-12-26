@@ -1,12 +1,12 @@
 name: Application Compatibility
 
 # Installs and runs every catalog application from its real release, each on a clean machine of its
-# own, so whatever is written outside the portable root can be traced to that application.
+# own, so whatever is written outside the portable root can be traced to that application. For
+# changes to ppm: a changed entry is tested where the entries are, in the ppm-catalog repository.
 on:
   workflow_dispatch:
   push:
     paths:
-      - "manifests/apps.json"
       - "tools/probes/**"
       - ".github/workflows/compatibility.yml"
       - ".github/scripts/run-catalog-app.ps1"
@@ -22,19 +22,15 @@ jobs:
     outputs:
       matrix: ${{ steps.list.outputs.matrix }}
     steps:
-      - name: Checkout Repository
+      - name: Checkout Catalog
         uses: actions/checkout@v7
+        with:
+          repository: AzmainMahatab/ppm-catalog
 
-      # An entry with `global_env` is an engine other applications use (WebView2), not one to run.
       - name: List each supported application and architecture
         id: list
         run: |
-          matrix=$(jq -c '[.apps | to_entries[]
-            | select(.value.global_env == null)
-            | .key as $app
-            | (.value.supported_arch // ["x64", "arm64"])[]
-            | {app: $app, arch: ., runner: (if . == "arm64" then "windows-11-arm" else "windows-latest" end)}
-          ] | {include: .}' manifests/apps.json)
+          matrix=$(python3 tools/catalog.py matrix)
           echo "$matrix"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -82,6 +78,12 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
+      - name: Checkout Catalog
+        uses: actions/checkout@v7
+        with:
+          repository: AzmainMahatab/ppm-catalog
+          path: catalog
+
       - name: Install uv
         uses: astral-sh/setup-uv@v7
 
@@ -96,7 +98,7 @@ jobs:
         env:
           # Why: runners share network addresses, and GitHub limits requests without a token by address.
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./.github/scripts/run-catalog-app.ps1 -App ${{ matrix.app }} -Root portable -Out report
+        run: ./.github/scripts/run-catalog-app.ps1 -App ${{ matrix.app }} -Catalog catalog -Root portable -Out report
 
       - name: Upload Report
         if: always()

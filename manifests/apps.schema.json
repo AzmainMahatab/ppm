@@ -93,6 +93,17 @@
             }
           ]
         },
+        "requires_ppm": {
+          "description": "The oldest `ppm` that can use a catalog entry: an older one offers it only as needing\nthat version. Has no effect in a user's own `apps.json`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SemVer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "supported_arch": {
           "type": [
             "array",
@@ -204,6 +215,10 @@
         }
       },
       "additionalProperties": false
+    },
+    "SemVer": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
     },
     "VersionCheckConfig": {
       "oneOf": [

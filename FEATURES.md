@@ -15,7 +15,7 @@ five isolation boundaries via Microsoft Detours:
 | 4 | Shell Paths | `SHGetKnownFolderPath`, `SHGetFolderPathW`/`A`, `SHGetSpecialFolderPathW`/`A`, their item-list forms, `GetUserProfileDirectoryW`/`A`, `CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUserW`/`A` | Every per-user folder resolves into `Home/`: profile, AppData, Documents, Desktop, Downloads, Saved Games and the rest, and `%TEMP%`. An application that keeps data of its own in `ProgramData` can be given a portable one through its `env` block |
 | 5 | Process Identity | `SetCurrentProcessExplicitAppUserModelID` | Root-scoped identity established proactively; app-initiated calls are re-parented |
 
-Alongside the hooks, the runner builds the child's environment block from `apps.json`: `env`
+Alongside the hooks, the runner builds the child's environment block from the manifest: `env`
 (per-app) and `global_env` (any-launch) blocks with `{root}`/`{home}`/`{arch}` templates, with the
 core portable variables shielded from redefinition - see [SPEC.md](SPEC.md) section 3.4.
 
@@ -26,7 +26,7 @@ core portable variables shielded from redefinition - see [SPEC.md](SPEC.md) sect
 * **My apps** shows every installed application with its own icon. A click opens it through the
   same isolation as `ppm run`; a console application opens in a terminal that stays open. A mark
   shows which applications are running, however they were started.
-* **Add apps** lists the catalog. Installs queue up, show their progress, and can be cancelled
+* **Add apps** lists the current catalog and your own entries. Installs queue up, show their progress, and can be cancelled
   while they download; what an application needs comes along.
 * **Updates** are looked for on request and installed one by one or all together. A running
   application is never updated or removed: the window asks to close it first.
@@ -43,6 +43,18 @@ core portable variables shielded from redefinition - see [SPEC.md](SPEC.md) sect
   windows with a drawn 16×16 teal "P" badge via `ITaskbarList3::SetOverlayIcon`. It reacts to
   window events instead of polling: a window is badged when shown and again whenever Explorer
   recreates its taskbar button (`TaskbarButtonCreated` - restore from tray, Explorer restart).
+
+## Application Catalog
+
+* **Current without a new `ppm`**: the [catalog](https://github.com/AzmainMahatab/ppm-catalog) is
+  downloaded at setup, before an install or update and when looking for updates. Opening an
+  application never waits for it, and without a connection the last one is used.
+* **Signed**: a list that is not signed by the project, or is older than the one at hand, is
+  refused - see [SPEC.md](SPEC.md) section 2.2.
+* **Your own applications** go into `.ppm/apps.json`, which `ppm` never overwrites. An entry there
+  also replaces the catalog's of the same id.
+* **Older versions keep working**: an application that needs a newer `ppm` is shown as such, and
+  one that left the catalog can still be opened and uninstalled.
 
 ## Multi-Architecture Package Management
 
@@ -77,7 +89,7 @@ core portable variables shielded from redefinition - see [SPEC.md](SPEC.md) sect
 
 ## Deterministic Portable Layout
 
-`.ppm/` (runtime: manifest, schema, virtual hives, engine DLL, cache, logs), `Apps/`
+`.ppm/` (runtime: application lists, schema, virtual hives, engine DLL, cache, logs), `Apps/`
 (binaries), `Home/` (user profile) — fully self-contained and relocatable.
 
 ## Verification

@@ -28,8 +28,12 @@ impl Render for MainWindow {
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
                 this.search.focus_handle(cx).focus(window, cx);
             }))
-            .on_action(cx.listener(|this, _: &ShowMyApps, _, cx| this.show_page(Page::MyApps, cx)))
-            .on_action(cx.listener(|this, _: &ShowAddApps, _, cx| this.show_page(Page::AddApps, cx)))
+            .on_action(cx.listener(|this, _: &ShowMyApps, window, cx| {
+                this.show_page(Page::MyApps, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowAddApps, window, cx| {
+                this.show_page(Page::AddApps, window, cx);
+            }))
             .child(TitleBar::new().child(div().text_xs().font_semibold().child(crate::NAME)))
             .when(has_pages, |window| window.child(self.render_header(cx)))
             .child(v_flex().flex_1().min_h_0().child(self.render_page(cx)))
@@ -54,8 +58,8 @@ impl MainWindow {
                     .segmented()
                     .selected_index(selected)
                     .children(Page::ALL.map(Page::title))
-                    .on_click(cx.listener(|this, &index: &usize, _, cx| {
-                        this.show_page(Page::ALL[index], cx);
+                    .on_click(cx.listener(|this, &index: &usize, window, cx| {
+                        this.show_page(Page::ALL[index], window, cx);
                     })),
             )
             .child(
@@ -105,7 +109,7 @@ impl MainWindow {
             match self.page {
                 Page::MyApps => Button::new("search-add-apps")
                     .label("Look in Add apps")
-                    .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::AddApps, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.show_page(Page::AddApps, window, cx))),
                 Page::AddApps => Button::new("clear-search")
                     .label("Clear search")
                     .on_click(cx.listener(|this, _, window, cx| {

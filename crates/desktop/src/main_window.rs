@@ -10,7 +10,7 @@ mod view;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
@@ -22,6 +22,7 @@ use gpui_kit::{
 };
 use ppm::core::arch::CpuArch;
 use ppm::engine::{init, launcher, running};
+use ppm::package::catalog::CatalogSource;
 use ppm::package::install::InstallStage;
 
 use crate::icons::IconCache;
@@ -43,8 +44,14 @@ pub(crate) fn bind_keys(cx: &mut App) {
 //      the processes takes a few milliseconds.
 const RUNNING_REFRESH: Duration = Duration::from_secs(2);
 
+// Why 1 h: opening the page again and again asks once, and a window left open still shows a new
+//      application the same day.
+const CATALOG_IS_FRESH_FOR: Duration = Duration::from_secs(60 * 60);
+
 pub(crate) struct MainWindow {
     root: Arc<Path>,
+    catalog_source: Arc<CatalogSource>,
+    catalog: Catalog,
     host: CpuArch,
     page: Page,
     library: LibraryState,
@@ -94,6 +101,14 @@ enum LibraryState {
     Ready(Library),
 }
 
+/// Whether the root's catalog is the current one.
+enum Catalog {
+    NotRefreshed,
+    Refreshing,
+    Refreshed(Instant),
+    Unreachable(SharedString),
+}
+
 enum Updates {
     NotChecked,
     Checking,
@@ -132,11 +147,17 @@ enum Request {
     Open(SharedString),
     Run(Job),
     CheckForUpdates,
+    RefreshCatalog,
     SetUp,
 }
 
 impl MainWindow {
-    pub(crate) fn new(root: Arc<Path>, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
+    pub(crate) fn new(
+        root: Arc<Path>,
+        catalog_source: CatalogSource,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let focus = cx.focus_handle();
         focus.focus(window, cx);
@@ -179,6 +200,8 @@ impl MainWindow {
 
         let mut this = Self {
             root,
+            catalog_source: Arc::new(catalog_source),
+            catalog: Catalog::NotRefreshed,
             host: CpuArch::current(),
             page: Page::MyApps,
             library: LibraryState::Reading,
@@ -239,10 +262,10 @@ impl MainWindow {
         let LibraryState::Ready(library) = &self.library else {
             return;
         };
-        let (root, manifests) = (self.root.clone(), library.manifests.clone());
+        let (root, list) = (self.root.clone(), library.list.clone());
         self.running_refresh = cx.spawn(async move |this, cx| {
             let running = cx
-                .background_spawn(async move { running::running_apps(&root, &manifests) })
+                .background_spawn(async move { running::running_apps(&root, &list.manifests) })
                 .await;
             this.update(cx, |this, cx| match running {
                 Ok(running) if running == this.running => {}
@@ -275,9 +298,43 @@ impl MainWindow {
         }
     }
 
-    fn show_page(&mut self, page: Page, cx: &mut Context<'_, Self>) {
+    fn show_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.page = page;
+        let is_fresh = match &self.catalog {
+            Catalog::Refreshing => true,
+            Catalog::Refreshed(at) => at.elapsed() < CATALOG_IS_FRESH_FOR,
+            Catalog::NotRefreshed | Catalog::Unreachable(_) => false,
+        };
+        if page == Page::AddApps && !is_fresh {
+            self.refresh_catalog(window, cx);
+        }
         cx.notify();
+    }
+
+    /// Brings the list of apps up to date. Without a connection the one at hand stays.
+    fn refresh_catalog(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.catalog = Catalog::Refreshing;
+        cx.notify();
+        let (root, source) = (self.root.clone(), self.catalog_source.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            let refreshed = cx
+                .background_spawn(async move { updates::refresh_catalog(&root, &source) })
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                this.catalog = match refreshed {
+                    Ok(()) => Catalog::Refreshed(Instant::now()),
+                    Err(error) => {
+                        tracing::warn!("{error:#}");
+                        // The page says what failed; the reason is all it needs. The log has the rest.
+                        Catalog::Unreachable(error.root_cause().to_string().into())
+                    }
+                };
+                this.reload(window, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn query(&self, cx: &App) -> SharedString {
@@ -288,7 +345,8 @@ impl MainWindow {
         match request {
             Request::Open(id) => self.open(&id, cx),
             Request::Run(job) => self.enqueue(job, window, cx),
-            Request::CheckForUpdates => self.check_for_updates(cx),
+            Request::CheckForUpdates => self.check_for_updates(window, cx),
+            Request::RefreshCatalog => self.refresh_catalog(window, cx),
             Request::SetUp => self.set_up(window, cx),
         }
     }
@@ -308,8 +366,8 @@ impl MainWindow {
         let Some(library) = self.library() else {
             return;
         };
-        let (root, manifests, id) = (self.root.clone(), library.manifests.clone(), id.clone());
-        let Some(app) = manifests.apps.get(id.as_ref()).cloned() else {
+        let (root, list, id) = (self.root.clone(), library.list.clone(), id.clone());
+        let Some(app) = list.manifests.apps.get(id.as_ref()).cloned() else {
             return;
         };
         if !self.opening.insert(id.clone()) {
@@ -385,7 +443,7 @@ impl MainWindow {
         let Some(library) = self.library() else {
             return;
         };
-        let (root, host, manifests) = (self.root.clone(), self.host, library.manifests.clone());
+        let (root, host, list) = (self.root.clone(), self.host, library.list.clone());
         let Some(job) = self.queue.pop_front() else {
             return;
         };
@@ -399,7 +457,7 @@ impl MainWindow {
         cx.spawn_in(window, async move |this, cx| {
             let work = cx.background_spawn({
                 let job = job.clone();
-                async move { job.run(&root, &manifests, host, cancel, reporter) }
+                async move { job.run(&root, &list, host, cancel, reporter) }
             });
             // The reports end when the job drops its end of the channel.
             while let Some(progress) = reports.next().await {
@@ -457,18 +515,15 @@ impl MainWindow {
         cx.notify();
     }
 
-    fn check_for_updates(&mut self, cx: &mut Context<'_, Self>) {
-        let Some(library) = self.library() else {
-            return;
-        };
-        let (root, host, manifests) = (self.root.clone(), self.host, library.manifests.clone());
+    fn check_for_updates(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let (root, host, source) = (self.root.clone(), self.host, self.catalog_source.clone());
         self.updates = Updates::Checking;
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let check = cx
-                .background_spawn(async move { updates::check(&root, &manifests, host) })
+                .background_spawn(async move { updates::check(&root, &source, host) })
                 .await;
-            this.update(cx, |this, cx| {
+            this.update_in(cx, |this, window, cx| {
                 match check {
                     Ok(check) => this.take_updates(check),
                     Err(error) => {
@@ -480,6 +535,7 @@ impl MainWindow {
                         );
                     }
                 }
+                this.reload(window, cx);
                 cx.notify();
             })
             .ok();
@@ -564,7 +620,7 @@ impl MainWindow {
             this.update_in(cx, |this, window, cx| {
                 this.is_setting_up = false;
                 match done {
-                    Ok(()) => this.page = Page::AddApps,
+                    Ok(()) => this.show_page(Page::AddApps, window, cx),
                     Err(error) => {
                         tracing::error!("Setting up failed: {error:#}");
                         this.report(

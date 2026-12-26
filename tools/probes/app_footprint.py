@@ -250,8 +250,10 @@ def process_role(process: psutil.Process) -> str:
 
 
 def app_folder(root: Path, app: str) -> Path:
-    manifest = json.loads((root / ".ppm" / "apps.json").read_text(encoding="utf-8"))
-    target = manifest["apps"][app]["target_dir"]
+    # The user's own entry counts before the catalog's.
+    lists = [root / ".ppm" / name for name in ("apps.json", "catalog.json")]
+    entries = [json.loads(path.read_text(encoding="utf-8"))["apps"] for path in lists if path.is_file()]
+    target = next(apps[app]["target_dir"] for apps in entries if app in apps)
     installed = [folder for folder in (root / "Apps").glob(f"*/{target}") if folder.is_dir()]
     if len(installed) != 1:
         raise RuntimeError(f"{app}: expected one installed folder, found {installed}")

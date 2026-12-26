@@ -39,7 +39,7 @@ impl MainWindow {
                 Button::new("go-to-add-apps")
                     .primary()
                     .label("Add apps")
-                    .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::AddApps, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.show_page(Page::AddApps, window, cx))),
             )
             .into_any_element();
         }
@@ -169,6 +169,8 @@ impl MainWindow {
             (format!("Update to {version}").into(), theme.primary)
         } else if self.is_running(&app.id) {
             ("Running".into(), theme.muted_foreground)
+        } else if let Some(withheld) = &app.withheld {
+            (withheld.clone(), theme.muted_foreground)
         } else {
             (
                 installed.version.clone().unwrap_or_default(),

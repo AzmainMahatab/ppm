@@ -1,4 +1,5 @@
-# Runs a built release archive the way a user would: unpack, `ppm init`, then `ppm run` on a
+# Runs a built release archive the way a user would: unpack, `ppm init` with the published
+# application catalog, then `ppm run` on a
 # console application, and requires that the application ran injected.
 param(
     [Parameter(Mandatory)] [string] $Archive,
@@ -23,6 +24,9 @@ if ($reported -ne "ppm $($Tag.TrimStart('v'))") { throw "ppm reports '$reported'
 
 & $ppm init
 if ($LASTEXITCODE -ne 0) { throw "ppm init exited $LASTEXITCODE" }
+# Why: a program that did not accept the published catalog would have no applications to offer, and
+# init only warns about it.
+if (-not (Test-Path (Join-Path $root ".ppm/catalog.json"))) { throw "ppm did not accept the published catalog" }
 
 # Why hostname.exe: a console application every Windows image ships in its native architecture,
 # with one line of known output and no window.

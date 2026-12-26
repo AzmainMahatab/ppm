@@ -5,11 +5,11 @@ use comfy_table::{Cell, Color, Table};
 use ppm::core::arch::ArchTarget;
 use ppm::package;
 
-use ppm::core::root::load_manifest;
+use ppm::core::app_list::AppList;
 
 pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
     let target_archs = arch.resolve();
-    let manifests = load_manifest(root)?;
+    let list = AppList::read(root)?;
 
     let mut table = Table::new();
     table
@@ -25,7 +25,7 @@ pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
             "Installed",
         ]);
 
-    for (app_id, app_def) in &manifests.apps {
+    for (app_id, app_def) in list.listed(root) {
         for &target_arch in &target_archs {
             if !app_def.is_supported_on_arch(target_arch) {
                 let deps_str = app_def
@@ -85,6 +85,13 @@ pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
                 installed_cell,
             ]);
         }
+    }
+
+    for (app_id, withheld) in list.unknown() {
+        let mut row = vec![Cell::new(app_id), Cell::new(&withheld.name)];
+        row.resize(7, Cell::new("-").fg(Color::DarkGrey));
+        row.push(Cell::new(super::withheld_status(&withheld.reason)).fg(Color::Yellow));
+        table.add_row(row);
     }
 
     // Why stdout: the table is the command's data output, meant to be piped or redirected.

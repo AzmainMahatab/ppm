@@ -58,11 +58,6 @@ pub const ENGINE_FILES: &[EngineFile] = &[
     },
 ];
 
-// Intention: `manifests/apps.json` is the single source of truth for the default app
-// collection - the same file developers maintain - embedded into the binary at build
-// time so `ppm init` can seed new roots without a runtime file dependency.
-pub const DEFAULT_APPS_JSON: &str = include_str!("../../../../manifests/apps.json");
-
 #[cfg(test)]
 mod tests {
     use super::*;

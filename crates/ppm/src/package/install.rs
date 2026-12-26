@@ -6,12 +6,14 @@ use std::collections::HashSet;
 use std::ops::ControlFlow;
 use std::path::Path;
 
+use crate::core::app_list::AppList;
 use crate::core::arch::CpuArch;
 use crate::core::config::{AppDefinition, AppManifests, PackageKind};
 use crate::engine;
 use crate::package;
 use crate::package::downloader::DownloadProgress;
 use crate::package::http::HttpClients;
+use anyhow::Context;
 
 /// Where the application being processed stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +43,9 @@ pub trait InstallObserver {
 #[error("Cancelled")]
 pub struct Cancelled;
 
+/// Stands for every application where one id is expected.
+pub const EVERY_APP: &str = "all";
+
 /// Resolves the dependency-closed install/update order for the target application.
 ///
 /// Dependencies are emitted before dependents; cycles are rejected outright.
@@ -68,7 +73,7 @@ pub fn resolve_install_order(manifests: &AppManifests, target_app_id: &str) -> a
         let app_def = manifests
             .apps
             .get(app_id)
-            .ok_or_else(|| anyhow::anyhow!("Dependency '{app_id}' not defined in apps.json"))?;
+            .ok_or_else(|| anyhow::anyhow!("Dependency '{app_id}' is not defined"))?;
 
         if let Some(deps) = &app_def.dependencies {
             for dep in deps {
@@ -83,7 +88,7 @@ pub fn resolve_install_order(manifests: &AppManifests, target_app_id: &str) -> a
         Ok(())
     }
 
-    if target_app_id == "all" {
+    if target_app_id == EVERY_APP {
         for app_id in manifests.apps.keys() {
             if !visited.contains(app_id) {
                 dfs(app_id, manifests, &mut order, &mut visited, &mut visiting)?;
@@ -91,7 +96,7 @@ pub fn resolve_install_order(manifests: &AppManifests, target_app_id: &str) -> a
         }
     } else {
         if !manifests.apps.contains_key(target_app_id) {
-            anyhow::bail!("Application '{target_app_id}' is not defined in apps.json");
+            anyhow::bail!("No application '{target_app_id}' in the catalog or apps.json");
         }
         dfs(target_app_id, manifests, &mut order, &mut visited, &mut visiting)?;
     }
@@ -277,14 +282,25 @@ pub struct CycleStep {
     pub app_id: String,
 }
 
-/// What `install` processes: `app` (or every application) and its dependencies, dependencies
-/// first, for each architecture.
-pub fn install_plan(
-    manifests: &AppManifests,
-    app: &str,
-    archs: &[CpuArch],
-) -> anyhow::Result<Vec<CycleStep>> {
-    let order = resolve_install_order(manifests, app)?;
+/// What `install` processes: `app` (or every application on offer) and its dependencies,
+/// dependencies first, for each architecture.
+pub fn install_plan(list: &AppList, app: &str, archs: &[CpuArch]) -> anyhow::Result<Vec<CycleStep>> {
+    let order = match app {
+        EVERY_APP => resolve_install_order(&list.offered(), EVERY_APP)?,
+        app => {
+            list.check_offered(app)?;
+            resolve_install_order(&list.manifests, app)?
+        }
+    };
+    if order.is_empty() {
+        anyhow::bail!(
+            "There is nothing to install: this folder has not received the application catalog yet"
+        );
+    }
+    for app_id in &order {
+        list.check_offered(app_id)
+            .with_context(|| format!("'{app}' cannot be installed"))?;
+    }
     Ok(archs
         .iter()
         .flat_map(|&arch| {
@@ -306,7 +322,7 @@ pub enum UpdateTarget<'a> {
 }
 
 /// What `update` processes: installed applications only, in dependency order, for each
-/// architecture they are installed for.
+/// architecture they are installed for. One the catalog withholds stays as it is.
 ///
 /// # Why update never installs
 /// `install` brings an application (and its dependencies) onto the root; `update` only refreshes
@@ -314,19 +330,27 @@ pub enum UpdateTarget<'a> {
 /// error that points at `install`, rather than an install the user did not ask for.
 pub fn update_plan(
     root: &Path,
-    manifests: &AppManifests,
+    list: &AppList,
     target: UpdateTarget<'_>,
     archs: &[CpuArch],
 ) -> anyhow::Result<Vec<CycleStep>> {
-    if let UpdateTarget::App(app_id) = target
-        && !manifests.apps.contains_key(app_id)
-    {
-        anyhow::bail!("Application '{app_id}' is not defined in apps.json");
+    let manifests = &list.manifests;
+    if let UpdateTarget::App(app_id) = target {
+        list.check_offered(app_id)?;
+        if !manifests.apps.contains_key(app_id) {
+            anyhow::bail!("No application '{app_id}' in the catalog or apps.json");
+        }
+    }
+    for (app_id, withheld) in &list.withheld {
+        let app = manifests.apps.get(app_id);
+        if target == UpdateTarget::AllInstalled && app.is_some_and(|app| app.is_installed_any_arch(root)) {
+            tracing::warn!("Not updating {}: it {}", withheld.name, withheld.reason);
+        }
     }
 
     // Ordering every application, not just the targets, keeps dependencies ahead of their
     // dependents when `--all` refreshes both.
-    let order = resolve_install_order(manifests, "all")?;
+    let order = resolve_install_order(manifests, EVERY_APP)?;
     let plan: Vec<CycleStep> = archs
         .iter()
         .flat_map(|&arch| {
@@ -334,7 +358,7 @@ pub fn update_plan(
                 .iter()
                 .filter(move |app_id| match target {
                     UpdateTarget::App(named) => app_id.as_str() == named,
-                    UpdateTarget::AllInstalled => true,
+                    UpdateTarget::AllInstalled => !list.withheld.contains_key(app_id.as_str()),
                 })
                 .filter(move |app_id| manifests.apps[app_id.as_str()].is_installed_for_arch(root, arch))
                 .map(move |app_id| CycleStep {
@@ -443,6 +467,7 @@ mod install_over_https;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::app_list::{Withheld, WithheldReason};
     use crate::core::config::AppManifests;
     use serde_json::json;
 
@@ -572,7 +597,7 @@ mod tests {
 
         // Regression: an unknown requested app was reported as an undefined *dependency*.
         let err = resolve_install_order(&manifests, "nope").unwrap_err().to_string();
-        assert!(err.contains("Application 'nope'"), "{err}");
+        assert!(err.contains("No application 'nope'"), "{err}");
     }
 
     #[test]
@@ -631,7 +656,7 @@ mod tests {
 
         let plan = update_plan(
             root.path(),
-            &distinct_manifest(),
+            &distinct_manifest().into(),
             UpdateTarget::AllInstalled,
             &[CpuArch::X64, CpuArch::Arm64],
         )
@@ -657,7 +682,7 @@ mod tests {
 
         let plan = update_plan(
             root.path(),
-            &distinct_manifest(),
+            &distinct_manifest().into(),
             UpdateTarget::App("app"),
             &[CpuArch::X64],
         )
@@ -669,42 +694,70 @@ mod tests {
     #[test]
     fn updating_an_app_that_is_not_installed_points_at_install() {
         let root = tempfile::tempdir().unwrap();
-        let manifests = distinct_manifest();
+        let list = AppList::from(distinct_manifest());
 
-        let error = update_plan(
-            root.path(),
-            &manifests,
-            UpdateTarget::App("solo"),
-            &[CpuArch::X64],
-        )
-        .unwrap_err();
+        let error = update_plan(root.path(), &list, UpdateTarget::App("solo"), &[CpuArch::X64]).unwrap_err();
         assert!(error.to_string().contains("ppm install solo"), "{error}");
 
-        let error = update_plan(
-            root.path(),
-            &manifests,
-            UpdateTarget::App("ghost"),
-            &[CpuArch::X64],
-        )
-        .unwrap_err();
-        assert!(error.to_string().contains("not defined"), "{error}");
+        let error = update_plan(root.path(), &list, UpdateTarget::App("ghost"), &[CpuArch::X64]).unwrap_err();
+        assert!(error.to_string().contains("No application 'ghost'"), "{error}");
 
         // `--all` with nothing installed is an empty plan, not an error.
         assert!(
-            update_plan(
-                root.path(),
-                &manifests,
-                UpdateTarget::AllInstalled,
-                &[CpuArch::X64]
-            )
-            .unwrap()
-            .is_empty()
+            update_plan(root.path(), &list, UpdateTarget::AllInstalled, &[CpuArch::X64])
+                .unwrap()
+                .is_empty()
         );
+    }
+
+    /// Set up without a connection, a root has no applications; that is not a finished install.
+    #[test]
+    fn installing_everything_from_an_empty_list_is_an_error() {
+        let empty = AppList::from(manifest(json!({ "apps": {} })));
+        let error = install_plan(&empty, EVERY_APP, &[CpuArch::X64]).unwrap_err();
+        assert!(error.to_string().contains("nothing to install"), "{error}");
+    }
+
+    #[test]
+    fn what_the_catalog_withholds_is_neither_installed_nor_updated() {
+        let root = tempfile::tempdir().unwrap();
+        install_fixture(root.path(), "App", CpuArch::X64);
+        install_fixture(root.path(), "Lib", CpuArch::X64);
+        let mut list = AppList::from(distinct_manifest());
+        list.withheld.insert(
+            "lib".to_string(),
+            Withheld {
+                name: "Lib".to_string(),
+                description: None,
+                reason: WithheldReason::NoLongerOffered,
+            },
+        );
+        let archs = [CpuArch::X64];
+
+        // `app` needs `lib`, so only `solo` is left to offer.
+        assert_eq!(
+            install_plan(&list, EVERY_APP, &archs).unwrap(),
+            [step(CpuArch::X64, "solo")]
+        );
+        let error = install_plan(&list, "app", &archs).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("Lib is no longer in the catalog"),
+            "{error:#}"
+        );
+
+        let everything = update_plan(root.path(), &list, UpdateTarget::AllInstalled, &archs).unwrap();
+        assert_eq!(everything, [step(CpuArch::X64, "app")]);
+        assert!(update_plan(root.path(), &list, UpdateTarget::App("lib"), &archs).is_err());
     }
 
     #[test]
     fn install_plans_dependencies_first_for_every_architecture() {
-        let plan = install_plan(&distinct_manifest(), "app", &[CpuArch::X64, CpuArch::Arm64]).unwrap();
+        let plan = install_plan(
+            &distinct_manifest().into(),
+            "app",
+            &[CpuArch::X64, CpuArch::Arm64],
+        )
+        .unwrap();
         assert_eq!(
             plan,
             vec![

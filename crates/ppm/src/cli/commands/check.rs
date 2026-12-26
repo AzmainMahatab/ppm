@@ -6,7 +6,8 @@ use ppm::core::arch::ArchTarget;
 use ppm::package;
 use ppm::package::http::HttpClients;
 
-use ppm::core::root::load_manifest;
+use ppm::core::app_list::AppList;
+use ppm::package::catalog::{self, CatalogSource};
 
 pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
     let target_archs = arch.resolve();
@@ -14,8 +15,9 @@ pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
         "🔍 Checking configured applications for architectures {:?}...",
         target_archs.iter().map(|a| a.as_str()).collect::<Vec<_>>()
     );
-    let manifests = load_manifest(root)?;
     let clients = HttpClients::from_environment()?;
+    catalog::refresh_or_keep(&clients, root, &CatalogSource::official());
+    let list = AppList::read(root)?;
 
     let mut table = Table::new();
     table
@@ -29,7 +31,7 @@ pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
             "Status",
         ]);
 
-    for (app_id, app_def) in &manifests.apps {
+    for (app_id, app_def) in list.listed(root) {
         for &target_arch in &target_archs {
             if !app_def.is_supported_on_arch(target_arch) {
                 table.add_row(vec![
@@ -39,6 +41,21 @@ pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
                     Cell::new("N/A").fg(Color::DarkGrey),
                     Cell::new("N/A").fg(Color::DarkGrey),
                     Cell::new("UNSUPPORTED").fg(Color::DarkGrey),
+                ]);
+                continue;
+            }
+
+            if let Some(withheld) = list.withheld.get(app_id) {
+                table.add_row(vec![
+                    Cell::new(app_id),
+                    Cell::new(&app_def.name),
+                    Cell::new(target_arch.as_str()).fg(Color::Magenta),
+                    Cell::new(match app_def.is_installed_for_arch(root, target_arch) {
+                        true => "Installed",
+                        false => "Not Installed",
+                    }),
+                    Cell::new("N/A").fg(Color::DarkGrey),
+                    Cell::new(super::withheld_status(&withheld.reason)).fg(Color::Yellow),
                 ]);
                 continue;
             }
@@ -85,6 +102,17 @@ pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
                 }
             }
         }
+    }
+
+    for (app_id, withheld) in list.unknown() {
+        table.add_row(vec![
+            Cell::new(app_id),
+            Cell::new(&withheld.name),
+            Cell::new("-"),
+            Cell::new("Not Installed"),
+            Cell::new("N/A").fg(Color::DarkGrey),
+            Cell::new(super::withheld_status(&withheld.reason)).fg(Color::Yellow),
+        ]);
     }
 
     // Why stdout: the table is the command's data output, meant to be piped or redirected.

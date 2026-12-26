@@ -100,6 +100,14 @@
   - [x] R49e Ship it — the release holds the window for x64 and ARM64, and it leaves nothing in the host's profile. [details](docs/roadmap/R49.md#r49e-ship-it)
 - [x] R50 A download without the window — who only uses the command line downloads `ppm.exe` alone. [details](docs/roadmap/R50.md#r50-a-download-without-the-window)
 
+## Application catalog
+
+- [x] R51 Applications update without a new ppm — a change to the application list reaches an unchanged `ppm`, signed, and leaves the user's own entries alone. [details](docs/roadmap/R51.md#r51-applications-update-without-a-new-ppm)
+  - [x] R51a A folder takes its applications from a signed catalog — a forged, damaged or older list is refused, the last good one works offline, and what an earlier ppm wrote moves over. [details](docs/roadmap/R51.md#r51a-a-folder-takes-its-applications-from-a-signed-catalog)
+  - [x] R51b The window shows the current catalog — new applications appear, and a missing list or a too old ppm is explained. [details](docs/roadmap/R51.md#r51b-the-window-shows-the-current-catalog)
+  - [x] R51c A repository that checks and publishes the catalog — a change is published only after the changed applications ran on x64 and ARM64. [details](docs/roadmap/R51.md#r51c-a-repository-that-checks-and-publishes-the-catalog)
+  - [x] R51d Proven from a published change to an installed application — a folder made by 0.2.0 and a new one both receive a catalog change without a new ppm. [details](docs/roadmap/R51.md#r51d-proven-from-a-published-change-to-an-installed-application)
+
 ## Side quests
 
 - [x] S1 Badge monitor polls every 500 ms — windows are badged from window events, without a timer. [details](docs/roadmap/S1.md#s1-badge-monitor-polls-every-500-ms)

@@ -2,10 +2,10 @@ use std::path::Path;
 
 use ppm::package::removal;
 
-use ppm::core::root::load_manifest;
+use ppm::core::app_list::AppList;
 
 pub(crate) fn run(root: &Path) -> anyhow::Result<()> {
-    let manifests = load_manifest(root)?;
+    let manifests = AppList::read(root)?.manifests;
     let report = removal::clean(root, &manifests)?;
     for tree in &report.scratch_trees {
         tracing::info!("✓ Removed interrupted-install debris '{}'", tree.display());
