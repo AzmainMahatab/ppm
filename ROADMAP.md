@@ -3,8 +3,8 @@
 ## Goals
 
 - **Purpose**: run ordinary Windows applications from any folder or USB drive, on any x64 or ARM64
-  PC, with their settings, credentials and profile travelling with them. One `ppm.exe` installs,
-  updates, runs and removes them.
+  PC, with their settings, credentials and profile travelling with them. `ppm.exe`, or its window
+  `ppm-desktop.exe`, installs, updates, runs and removes them.
 - **The host stays untouched**: an application's registry writes, credentials and profile data stay
   in the portable root. If a process cannot be isolated, its launch fails with the real error; the
   only exception is a child whose own security policy forbids injection.
