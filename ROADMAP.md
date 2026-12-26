@@ -108,7 +108,7 @@
 - [ ] R63 Renaming and watching registry keys works — an application can rename its own keys, and is told when they change. [details](docs/roadmap/R63.md#r63-renaming-and-watching-registry-keys-works)
 - [ ] R64 A 32-bit application starts 64-bit programs on ARM64 — an x64 program started by an x86 application on an ARM64 PC runs isolated instead of being refused. [details](docs/roadmap/R64.md#r64-a-32-bit-application-starts-64-bit-programs-on-arm64)
 - [ ] R65 An application's own COM server starts — a helper program an application registers for its user is started isolated when the application asks for it. [details](docs/roadmap/R65.md#r65-an-applications-own-com-server-starts)
-- [?] R66 Portable applications find each other — an application that looks for another one (Git, a browser) finds the portable one, or the host's if the user prefers; rough ideas, waiting for the user's brainstorming since 2026-12-27. [details](docs/roadmap/R66.md#r66-portable-applications-find-each-other)
+- [ ] R66 [draft] Portable applications find each other — an application that looks for another one (Git, a browser) finds the portable one, or the host's if the user prefers; rough ideas, waiting for the user's brainstorming since 2026-12-27. [details](docs/roadmap/R66.md#r66-portable-applications-find-each-other)
 
 ## Desktop application
 
