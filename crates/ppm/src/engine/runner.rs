@@ -2,6 +2,8 @@ use crate::core::app_list::AppList;
 use crate::core::arch::CpuArch;
 use crate::core::config::AppManifests;
 use crate::engine::launcher::LaunchStyle;
+use crate::engine::rights::{self, ConsoleWindow, OrdinaryUser, RUN_WITHOUT_ASKING};
+use crate::package::pe_info::is_console_executable;
 use anyhow::{Context, Result, bail};
 use portable_profile::{HOST_FOLDER_VARIABLES, PortableProfile};
 use std::collections::{HashMap, HashSet};
@@ -72,9 +74,14 @@ fn to_utf16_environment_block(entries: &[(String, String)]) -> Vec<u16> {
     block
 }
 
-/// Runs an application in this process's console and waits for it.
-pub fn run_app(root: &Path, app_name_or_path: &str, user_args: &[String]) -> Result<ExitCode> {
-    start_app(root, app_name_or_path, user_args, LaunchStyle::Attached)?.wait()
+/// Runs an application and waits for it.
+pub fn run_app(
+    root: &Path,
+    app_name_or_path: &str,
+    user_args: &[String],
+    style: LaunchStyle,
+) -> Result<ExitCode> {
+    start_app(root, app_name_or_path, user_args, style)?.wait()
 }
 
 /// Starts an application with the engine injected. It keeps running when the returned value is
@@ -98,6 +105,7 @@ pub fn start_app(
             app_dir: dir,
             env: None,
             default_args: None,
+            administrator: false,
             arch: host_arch,
         }
     } else {
@@ -110,6 +118,7 @@ pub fn start_app(
         app_dir,
         env: extra_env,
         default_args,
+        administrator,
         arch: run_arch,
     } = resolved;
 
@@ -121,6 +130,19 @@ pub fn start_app(
             app_name_or_path
         );
     }
+
+    let elevated = rights::runs_as_administrator().context("Failed to read this program's own rights")?;
+    if administrator && !elevated {
+        return start_through_administrator(root, app_name_or_path, user_args, exe_path);
+    }
+    let ordinary_user = match elevated && !administrator {
+        true => {
+            let user = OrdinaryUser::from_own_rights().context("Failed to give up administrator rights")?;
+            user.verify_can_write(root)?;
+            Some(user)
+        }
+        false => None,
+    };
 
     // 2. Set up the portable user profile
     let home_dir = root.join("Home");
@@ -140,6 +162,10 @@ pub fn start_app(
     // Order below is lowest to highest; `dedup_env_last_wins` makes later entries win
     // key conflicts case-insensitively, which also removes duplicate env-block keys.
     let mut overrides: Vec<(String, String)> = Vec::new();
+    if !administrator {
+        let (name, value) = RUN_WITHOUT_ASKING;
+        overrides.push((name.to_string(), value.to_string()));
+    }
 
     let expand = expand_templates(root, &home_dir, run_arch);
     overrides.extend(collect_global_env(manifests.as_deref(), &expand));
@@ -178,8 +204,36 @@ pub fn start_app(
         &engine_lib_dir,
         &child_environment,
         style,
+        ordinary_user.as_ref(),
     )
     .with_context(|| format!("Refusing to launch '{app_name_or_path}' without isolation"))
+}
+
+/// Hands the start over to a `ppm` that runs as administrator.
+///
+/// A windowed application needs no console, so the one Windows makes for that `ppm` is hidden. The
+/// application must then not take over how that console was opened, or it would be hidden too.
+fn start_through_administrator(
+    root: &Path,
+    app_id: &str,
+    user_args: &[String],
+    exe_path: std::path::PathBuf,
+) -> Result<StartedApp> {
+    let (console, detached) = match is_console_executable(&exe_path)? {
+        true => (ConsoleWindow::Shown, None),
+        false => (ConsoleWindow::Hidden, Some("--detached")),
+    };
+    let arguments: Vec<String> = std::iter::once("run")
+        .chain(detached)
+        .chain([app_id])
+        .chain(user_args.iter().map(String::as_str))
+        .map(quote_win32_arg)
+        .collect();
+    let process = rights::start_ppm_as_administrator(root, &arguments.join(" "), console)?;
+    Ok(StartedApp {
+        process,
+        executable: exe_path,
+    })
 }
 
 struct ResolvedApp {
@@ -190,6 +244,7 @@ struct ResolvedApp {
     app_dir: std::path::PathBuf,
     env: Option<std::collections::BTreeMap<String, String>>,
     default_args: Option<Vec<String>>,
+    administrator: bool,
     arch: CpuArch,
 }
 
@@ -267,6 +322,7 @@ fn resolve_managed_app(root: &Path, app_id: &str, host_arch: CpuArch) -> Result<
     // borrows the manifest, so a move while borrowed would not compile.
     let app_env = app_def.env.clone();
     let app_default_args = app_def.default_args.clone();
+    let administrator = app_def.administrator;
 
     Ok(ResolvedApp {
         manifests: Some(Box::new(manifests)),
@@ -274,6 +330,7 @@ fn resolve_managed_app(root: &Path, app_id: &str, host_arch: CpuArch) -> Result<
         app_dir: dir,
         env: app_env,
         default_args: app_default_args,
+        administrator,
         arch: effective_arch,
     })
 }
@@ -358,10 +415,11 @@ fn launch_injected(
     engine_lib_dir: &Path,
     environment: &[(String, String)],
     style: LaunchStyle,
+    ordinary_user: Option<&OrdinaryUser>,
 ) -> Result<StartedApp> {
     use windows_sys::Win32::System::Threading::{
-        CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetStartupInfoW, PROCESS_INFORMATION,
-        ResumeThread, STARTUPINFOW, TerminateProcess,
+        CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, CreateProcessW, GetStartupInfoW,
+        PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, TerminateProcess,
     };
 
     let mut cmd_line_str = format!("\"{}\"", exe_path.display());
@@ -389,8 +447,11 @@ fn launch_injected(
         unsafe { GetStartupInfoW(&mut startup) };
     }
     let mut info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
+    // A process without a token of its own gets the one of its creator, as with CreateProcessW.
+    let token = ordinary_user.map_or(std::ptr::null_mut(), OrdinaryUser::token);
     let created = unsafe {
-        CreateProcessW(
+        CreateProcessAsUserW(
+            token,
             std::ptr::null(),
             cmd_line_wide.as_mut_ptr(),
             std::ptr::null(),
@@ -511,6 +572,7 @@ mod tests {
                             .expect("invariant: literal is relative"),
                         supported_arch: None,
                         default_args: None,
+                        administrator: false,
                         dependencies: None,
                         env: None,
                         global_env: Some(std::collections::BTreeMap::from([(
@@ -542,6 +604,7 @@ mod tests {
                             .expect("invariant: literal is relative"),
                         supported_arch: None,
                         default_args: None,
+                        administrator: false,
                         dependencies: None,
                         env: None,
                         global_env: None,

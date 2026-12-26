@@ -217,6 +217,110 @@ fn test_e2e_isolation_with_probe() {
     );
 }
 
+/// The fixture applications, deployed into one folder with a manifest entry each.
+#[cfg(windows)]
+struct FixtureApplications {
+    env: TestEnvironment,
+    folder: PathBuf,
+}
+
+#[cfg(windows)]
+impl FixtureApplications {
+    const WINDOWED: &str = "windowed-app";
+    const DEMANDING: &str = "demanding-app";
+
+    fn new(administrator: bool) -> Self {
+        let env = TestEnvironment::new();
+        let folder = env.root().join("Apps").join(env.arch).join("Fixtures");
+        fs::create_dir_all(&folder).expect("Failed to create the fixtures' folder");
+        for (name, program) in [
+            (Self::WINDOWED, env!("CARGO_BIN_FILE_TEST_PROBE_windowed-app")),
+            (Self::DEMANDING, env!("CARGO_BIN_FILE_TEST_PROBE_demanding-app")),
+        ] {
+            fs::copy(program, folder.join(name).with_extension("exe")).expect("Failed to copy a fixture");
+        }
+        let entry = |name: &str| {
+            format!(
+                r#""{name}": {{
+                    "name": "{name}", "target_dir": "Fixtures", "executable": "{name}.exe",
+                    "administrator": {administrator},
+                    "version_check": {{ "type": "github_release", "repo": "owner/repo" }},
+                    "package": {{ "type": "zip" }}
+                }}"#
+            )
+        };
+        env.write_manifest(&format!(
+            r#"{{ "apps": {{ {}, {} }} }}"#,
+            entry(Self::WINDOWED),
+            entry(Self::DEMANDING)
+        ));
+        Self { env, folder }
+    }
+
+    /// Runs `app` and returns what `reporter`, itself or a program it starts, reported.
+    fn report_of(&self, reporter: &str, app: &str, arguments: &[&str]) -> String {
+        let output = Command::new(self.env.root().join("ppm.exe"))
+            .args(["run", app])
+            .args(arguments)
+            .current_dir(self.env.root())
+            .env("PPM_ROOT", self.env.root())
+            .output()
+            .expect("Failed to run ppm");
+        // 7 is the fixtures' own exit code.
+        assert_eq!(
+            output.status.code(),
+            Some(7),
+            "{app}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        fs::read_to_string(self.env.root().join("Home").join(reporter).with_extension("txt"))
+            .expect("the fixture's report")
+    }
+}
+
+/// Applications are carried to PCs where the user has no administrator rights, so one that demands
+/// them starts without, whether `ppm` itself has them or not, and so does what an application starts.
+#[test]
+#[cfg(windows)]
+fn applications_and_their_children_run_without_administrator_rights() {
+    let fixtures = FixtureApplications::new(false);
+    let (windowed, demanding) = (FixtureApplications::WINDOWED, FixtureApplications::DEMANDING);
+    let child = fixtures.folder.join("demanding-app.exe");
+    let child = child.to_str().expect("a temporary folder with a Unicode name");
+
+    for app in [windowed, demanding] {
+        assert_eq!(
+            fixtures.report_of(app, app, &["one", "two three"]),
+            "administrator=false engine=true arguments=one|two three",
+            "{app}"
+        );
+    }
+    assert_eq!(
+        fixtures.report_of(demanding, windowed, &["--start", child, "as a child"]),
+        "administrator=false engine=true arguments=as a child"
+    );
+}
+
+/// Without administrator rights Windows would ask the user, which no test can answer; the start
+/// through that question is covered by `tools/probes/administrator_question.ps1`.
+#[test]
+#[cfg(windows)]
+fn an_application_whose_entry_asks_for_administrator_rights_gets_them() {
+    // SAFETY: takes no arguments and only reads this process's token.
+    if unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() } == 0 {
+        println!("skipped: needs a session with administrator rights");
+        return;
+    }
+    let fixtures = FixtureApplications::new(true);
+    for app in [FixtureApplications::WINDOWED, FixtureApplications::DEMANDING] {
+        assert_eq!(
+            fixtures.report_of(app, app, &[]),
+            "administrator=true engine=true arguments=",
+            "{app}"
+        );
+    }
+}
+
 #[test]
 #[cfg(windows)]
 fn test_e2e_cli_argument_and_help_passthrough() {

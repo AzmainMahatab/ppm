@@ -49,6 +49,9 @@ tracing-appender.workspace = true
 tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Registry",
+    "Win32_System_SystemServices",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
@@ -77,7 +80,7 @@ minisign.workspace = true
 # Tests build their own installer archives.
 sevenz-rust2 = { workspace = true, features = ["compress"] }
 # The e2e harness seeds and inspects the real registry around each isolated probe run.
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Registry"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Registry", "Win32_UI_Shell"] }
 # A local HTTPS release host for the end-to-end install test.
 httpmock = { version = "0.9", default-features = false, features = ["https"] }
 # Intention: Provide the isolation probe executable through Cargo's own build graph.
