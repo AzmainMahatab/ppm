@@ -161,6 +161,13 @@
             "null"
           ]
         },
+        "inner_archive": {
+          "description": "The 7-Zip archive inside the extracted payload that holds the application, whatever its\nextension says. `extract_subpath` then names a folder inside that archive.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "type": {
           "$ref": "#/$defs/PackageKind"
         }

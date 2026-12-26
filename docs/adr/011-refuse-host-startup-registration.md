@@ -1,4 +1,4 @@
-# ADR-011: An Application Cannot Have Windows Start It
+# ADR-011: An Application Cannot Have Windows Start a Program
 
 **Status**: Accepted
 
@@ -16,15 +16,23 @@ root. Two ways pass neither through the registry functions nor through a user fo
 - **`RegisterApplicationRestart`.** Firefox and Notepad++ ask Windows to start them again after a
   restart.
 
-The audit of host writes missed both: it lists what an application's own processes write.
+A third way starts a program at once. An application that runs as administrator reaches Explorer
+through its list of windows (`ShellWindows`) and has it start a program without administrator
+rights. Zoom starts its safety check this way, and the check wrote to the host's `%APPDATA%\Zoom`.
+
+The audit of host writes missed the first two: it lists what an application's own processes write.
 
 ## Decision
 
-The engine refuses both. Creating either Task Scheduler class (`taskschd.dll`'s and the older one
+The engine refuses the first two always. Creating either Task Scheduler class (`taskschd.dll`'s and the older one
 of `mstask.dll`) through `CoCreateInstance`, `CoCreateInstanceEx` or `CoGetClassObject` returns
 `E_ACCESSDENIED`; every other class is forwarded. `schtasks.exe` uses the same classes, and as a
 child it carries the engine. `RegisterApplicationRestart` returns `E_FAIL`, the failure it
 documents.
+
+An application that runs as administrator is refused the `ShellWindows` class in the same way.
+Without those rights an application starts its programs itself, with the engine, so there the
+class is forwarded: it also tells which folders are open.
 
 ## Alternatives
 

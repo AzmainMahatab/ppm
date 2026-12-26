@@ -29,6 +29,7 @@ fn test_zip_extraction_with_real_fixture() {
     let config = PackageConfig {
         kind: PackageKind::Zip,
         extract_subpath: None,
+        inner_archive: None,
     };
     let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
     assert!(res.is_ok(), "Zip extraction must succeed: {res:?}");
@@ -48,6 +49,7 @@ fn test_sevenz_extraction_with_real_fixture() {
     let config = PackageConfig {
         kind: PackageKind::SevenZ,
         extract_subpath: None,
+        inner_archive: None,
     };
     let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
     assert!(res.is_ok(), "7-Zip extraction must succeed: {res:?}");
@@ -67,6 +69,7 @@ fn test_cab_pure_rust_extraction_with_real_fixture() {
     let config = PackageConfig {
         kind: PackageKind::Cab,
         extract_subpath: None,
+        inner_archive: None,
     };
     let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
     assert!(res.is_ok(), "CAB pure Rust extraction must succeed: {res:?}");
@@ -86,6 +89,7 @@ fn test_msi_embedded_pure_rust_extraction_with_real_fixture() {
     let config = PackageConfig {
         kind: PackageKind::Msi,
         extract_subpath: None,
+        inner_archive: None,
     };
     let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
     assert!(
@@ -126,6 +130,7 @@ fn msi_extraction_reads_only_the_cabinets_its_media_table_names() {
     let config = PackageConfig {
         kind: PackageKind::Msi,
         extract_subpath: None,
+        inner_archive: None,
     };
     extract_package(
         &package_dir.join("msi_with_external_cab.msi"),
@@ -153,6 +158,7 @@ fn test_msi_external_cab_pure_rust_extraction_with_real_fixture() {
     let config = PackageConfig {
         kind: PackageKind::Msi,
         extract_subpath: None,
+        inner_archive: None,
     };
     let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
     assert!(
@@ -177,6 +183,7 @@ fn a_binary_package_installs_under_its_declared_executable_name() {
     let config = PackageConfig {
         kind: PackageKind::Binary,
         extract_subpath: None,
+        inner_archive: None,
     };
     let res = extract_package(
         &bin_path,
@@ -202,6 +209,7 @@ fn test_staging_directory_raii_cleanup_on_failure() {
     let config = PackageConfig {
         kind: PackageKind::Zip,
         extract_subpath: None,
+        inner_archive: None,
     };
 
     let res = extract_package(
@@ -229,6 +237,7 @@ fn reinstall_removes_files_the_new_release_no_longer_ships() {
     let config = PackageConfig {
         kind: PackageKind::Zip,
         extract_subpath: None,
+        inner_archive: None,
     };
 
     // A first release carrying a module that the second one drops.
@@ -267,6 +276,7 @@ fn a_payload_without_the_declared_executable_leaves_the_previous_install_in_plac
     let config = PackageConfig {
         kind: PackageKind::Zip,
         extract_subpath: None,
+        inner_archive: None,
     };
     let error = extract_package(&archive, &config, &relative("app.exe"), CpuArch::X64, &dest_dir)
         .expect_err("the declared executable is missing");
@@ -285,6 +295,7 @@ fn swap_scratch_directories_do_not_survive_an_install() {
     let config = PackageConfig {
         kind: PackageKind::Zip,
         extract_subpath: None,
+        inner_archive: None,
     };
 
     let archive = temp_dir.path().join("payload.zip");
@@ -314,6 +325,66 @@ fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
         zip.write_all(contents).expect("write entry");
     }
     zip.finish().expect("finish zip");
+}
+
+/// A publisher's installer can carry the application in an archive of its own, under any extension.
+#[test]
+fn an_inner_archive_is_installed_without_the_installer_around_it() {
+    let temp_dir = tempfile::tempdir().expect("tempdir");
+    let application = temp_dir.path().join("application");
+    fs::create_dir_all(application.join("data")).unwrap();
+    fs::write(application.join("app.exe"), b"the application").unwrap();
+    fs::write(application.join("data").join("sound.wav"), b"sound").unwrap();
+    let inner = temp_dir.path().join("Full.cab");
+    sevenz_rust2::compress_to_path(&application, &inner).expect("inner archive");
+    let package = temp_dir.path().join("package.zip");
+    write_zip(
+        &package,
+        &[
+            ("Installer.exe", b"installer"),
+            ("Full.cab", &fs::read(&inner).unwrap()),
+        ],
+    );
+    let config = |inner_archive: &str| PackageConfig {
+        kind: PackageKind::Zip,
+        extract_subpath: None,
+        inner_archive: Some(relative(inner_archive)),
+    };
+    let dest_dir = temp_dir.path().join("Apps").join("App");
+    let install = |inner_archive: &str| {
+        extract_package(
+            &package,
+            &config(inner_archive),
+            &relative("app.exe"),
+            CpuArch::X64,
+            &dest_dir,
+        )
+    };
+
+    install("Full.cab").expect("install");
+
+    assert_eq!(fs::read(dest_dir.join("app.exe")).unwrap(), b"the application");
+    assert_eq!(
+        fs::read(dest_dir.join("data").join("sound.wav")).unwrap(),
+        b"sound"
+    );
+    assert!(!dest_dir.join("Installer.exe").exists());
+    let left: Vec<_> = fs::read_dir(dest_dir.parent().unwrap())
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(
+        left.len(),
+        1,
+        "unpacking left something beside the application: {left:?}"
+    );
+
+    let error = install("Missing.cab").expect_err("a missing inner archive fails the install");
+    assert!(
+        format!("{error:#}").contains("Full.cab, Installer.exe"),
+        "{error:#}"
+    );
+    assert_eq!(fs::read(dest_dir.join("app.exe")).unwrap(), b"the application");
 }
 
 #[test]
@@ -356,6 +427,7 @@ fn tar_config() -> PackageConfig {
     PackageConfig {
         kind: PackageKind::Tar,
         extract_subpath: None,
+        inner_archive: None,
     }
 }
 
@@ -452,6 +524,7 @@ fn archive_entries_that_escape_the_install_directory_fail_the_install() {
         let config = PackageConfig {
             kind,
             extract_subpath: None,
+            inner_archive: None,
         };
         let error = extract_package(
             archive,

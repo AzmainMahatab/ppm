@@ -524,6 +524,7 @@ mod tests {
                         package: PackageConfig {
                             kind: PackageKind::Zip,
                             extract_subpath: None,
+                            inner_archive: None,
                         },
                         post_install: None,
                     },
@@ -551,6 +552,7 @@ mod tests {
                         package: PackageConfig {
                             kind: PackageKind::Zip,
                             extract_subpath: None,
+                            inner_archive: None,
                         },
                         post_install: None,
                     },

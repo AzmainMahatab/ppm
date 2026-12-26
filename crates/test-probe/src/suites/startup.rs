@@ -11,6 +11,7 @@ use windows_sys::Win32::System::Com::{
 };
 use windows_sys::Win32::System::Recovery::{GetApplicationRestartSettings, RegisterApplicationRestart};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
+use windows_sys::Win32::UI::Shell::IsUserAnAdmin;
 use windows_sys::core::{GUID, HRESULT};
 
 const IUNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
@@ -26,6 +27,8 @@ const TASK_SCHEDULERS: [(&str, GUID); 2] = [
 ];
 /// `ShellLink`, a class every Windows has: the other classes must keep working.
 const SHELL_LINK: GUID = GUID::from_u128(0x00021401_0000_0000_c000_000000000046);
+/// `ShellWindows`, through which an administrator's application has Explorer start a program.
+const SHELL_WINDOWS: GUID = GUID::from_u128(0x9ba05972_f6a8_11cf_a442_00a0c90a8f39);
 
 /// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`: the documented answer when no restart is registered.
 const NOT_REGISTERED: HRESULT = 0x8007_0490_u32.cast_signed();
@@ -47,7 +50,9 @@ fn verify() -> Result<(), String> {
     if initialized < 0 {
         return Err(format!("CoInitializeEx failed: 0x{initialized:08X}"));
     }
-    let outcome = task_scheduler_is_refused().and_then(|()| restart_is_not_registered());
+    let outcome = task_scheduler_is_refused()
+        .and_then(|()| explorer_is_refused_to_administrators())
+        .and_then(|()| restart_is_not_registered());
     // SAFETY: balances the successful initialization above.
     unsafe { CoUninitialize() };
     outcome
@@ -74,6 +79,20 @@ fn task_scheduler_is_refused() -> Result<(), String> {
         }
     }
     println!("  -> The Task Scheduler is refused; other classes are created");
+    Ok(())
+}
+
+/// Asks for the class in-process, which never succeeds: only the engine answers `E_ACCESSDENIED`.
+fn explorer_is_refused_to_administrators() -> Result<(), String> {
+    // SAFETY: takes no arguments and only reads this process's token.
+    let administrator = unsafe { IsUserAnAdmin() } != 0;
+    let refused = create(&SHELL_WINDOWS).0 == E_ACCESSDENIED;
+    if refused != administrator {
+        return Err(format!(
+            "Explorer refused: {refused}, running as administrator: {administrator}; it must be refused to administrators only"
+        ));
+    }
+    println!("  -> Explorer is refused to administrators only (administrator: {administrator})");
     Ok(())
 }
 

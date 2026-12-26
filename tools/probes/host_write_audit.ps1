@@ -176,8 +176,11 @@ if ($missed) { throw "the audit missed its own writes to: $($missed -join ', ')"
 "== host writes"
 $writes | ForEach-Object {
     $id = [Convert]::ToInt32($_.ProcessId, 16)
-    $name = Split-Path $_.ProcessName -Leaf
-    if ($tree[$id] -contains $name -and -not (Test-UnderRoot $_.ObjectName)) {
+    # Why the number alone can decide: Windows leaves the name out of some events. Such a write is
+    # shown, although the number may by then belong to another program.
+    $name = $_.ProcessName ? (Split-Path $_.ProcessName -Leaf) : "(unnamed, pid $id)"
+    $ours = $_.ProcessName ? ($tree[$id] -contains $name) : $tree.ContainsKey($id)
+    if ($ours -and -not (Test-UnderRoot "$($_.ObjectName)")) {
         "{0,-24} {1} {2} {3}" -f $name, $_.ObjectName, $_.ObjectValueName, $_.AccessMask
     }
 } | Group-Object | Sort-Object Name | ForEach-Object { "{0,4} {1}" -f $_.Count, $_.Name }

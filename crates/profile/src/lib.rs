@@ -34,12 +34,18 @@ impl<'a> PortableProfile<'a> {
     }
 
     /// The folders that must exist before an application starts.
-    pub fn folders(&self) -> [PathBuf; 4] {
+    ///
+    /// # Why the Start menu
+    /// Windows makes it for every user, so applications write shortcuts into it without looking.
+    /// Microsoft Teams ends at once when it is missing. `Startup` lies inside `Programs`.
+    pub fn folders(&self) -> [PathBuf; 5] {
         [
             self.temp.clone(),
             self.roaming_appdata.clone(),
             self.home.join("AppData").join("WebViewData"),
             self.home.join("Documents"),
+            self.roaming_appdata
+                .join(r"Microsoft\Windows\Start Menu\Programs\Startup"),
         ]
     }
 

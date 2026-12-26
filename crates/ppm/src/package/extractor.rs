@@ -501,6 +501,9 @@ fn extract_msi_with_msiexec(msi_path: &Path, dest_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Where an inner archive is unpacked, inside the staging directory and removed with it.
+const INNER_PAYLOAD_DIR: &str = ".inner";
+
 /// Unpacks a downloaded package and swaps it in as the installation at `dest_dir`.
 ///
 /// # Why `executable` is checked here, before the swap
@@ -558,11 +561,17 @@ pub fn extract_package(
         }
     }
 
+    let payload = match &package_config.inner_archive {
+        Some(inner) => unpack_inner_archive(stage_dir, inner)
+            .with_context(|| format!("Failed to unpack '{}'", archive_path.display()))?,
+        None => stage_dir.to_path_buf(),
+    };
+
     let source_root = match package_config.extract_subpath.as_ref() {
         // `binary` has no archive to descend into: its one file is already in place.
-        _ if package_config.kind == PackageKind::Binary => stage_dir.to_path_buf(),
+        _ if package_config.kind == PackageKind::Binary => payload,
         Some(sub) => {
-            let declared = stage_dir.join(sub);
+            let declared = payload.join(sub);
             if !declared.is_dir() {
                 bail!(
                     "extract_subpath '{sub}' does not exist in the extracted payload of '{}'; refusing to install the archive root instead of the declared subdirectory",
@@ -571,7 +580,7 @@ pub fn extract_package(
             }
             declared
         }
-        None => find_payload_root(stage_dir),
+        None => find_payload_root(&payload),
     };
 
     if !source_root.join(executable).is_file() {
@@ -583,6 +592,22 @@ pub fn extract_package(
     }
 
     install_payload(&source_root, dest_dir, &swap.retired)
+}
+
+/// Unpacks the archive `inner` of a staged payload into a folder of its own and returns that
+/// folder. What lay beside the archive is the publisher's installer, which is not installed.
+fn unpack_inner_archive(stage_dir: &Path, inner: &RelativePath) -> Result<PathBuf> {
+    let archive = stage_dir.join(inner);
+    if !archive.is_file() {
+        bail!(
+            "inner_archive '{inner}' does not exist in the payload; its top level holds: {}",
+            top_level_names(stage_dir)?.join(", ")
+        );
+    }
+    let unpacked = stage_dir.join(INNER_PAYLOAD_DIR);
+    sevenz_rust2::decompress_file(&archive, &unpacked)
+        .with_context(|| format!("7-Zip decompression failed for its inner archive '{inner}'"))?;
+    Ok(unpacked)
 }
 
 /// The sorted entry names directly inside `dir`, for a message that must show what is there.

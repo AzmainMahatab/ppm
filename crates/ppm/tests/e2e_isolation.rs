@@ -197,6 +197,12 @@ fn test_e2e_isolation_with_probe() {
             .unwrap_or_else(|e| panic!("registry journal record {index} is not valid JSON: {e}"));
     }
 
+    // Windows makes this folder for every user, so applications write into it without looking.
+    let start_menu = env
+        .root()
+        .join(r"Home\AppData\Roaming\Microsoft\Windows\Start Menu\Programs");
+    assert!(start_menu.is_dir(), "the portable profile must have a Start menu");
+
     let cred_json = env.root().join(".ppm").join("system").join("credentials.json");
     assert!(
         cred_json.is_file(),

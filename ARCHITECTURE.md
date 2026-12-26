@@ -122,7 +122,7 @@ graph TD
 | **`GetUserProfileDirectoryW`/`A`** | `userenv.dll` | Returns `<root>\Home` as user profile directory. The two forms are separate implementations. |
 | **`CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUserW`/`A`** | `userenv.dll` | Windows builds these variables from the user's profile, not from the caller's environment, so `%LOCALAPPDATA%` was the host's. The portable profile's variables are put into the block, and strings are expanded against it. Windows' account library finds its cache this way. The ANSI expansion calls the wide one, but in an x64 process on ARM64 that call bypasses the hook, so both are hooked. |
 | **`SetCurrentProcessExplicitAppUserModelID`** | `shell32.dll` | Proactively sets a root-scoped identity (`PPM.Portable.<root-hash>.<App>`) during DLL attach, and maps app-initiated calls into the same isolated domain. |
-| **`CoCreateInstance`, `CoCreateInstanceEx`, `CoGetClassObject`** | `combase.dll` | Refuse the two Task Scheduler classes and forward every other class. A service stores the tasks, so no hook on the application's own writes sees them - see ADR-011. |
+| **`CoCreateInstance`, `CoCreateInstanceEx`, `CoGetClassObject`** | `combase.dll` | Refuse the two Task Scheduler classes, and to an administrator's application Explorer's `ShellWindows`; forward every other class. A service stores the tasks, so no hook on the application's own writes sees them - see ADR-011. |
 | **`RegisterApplicationRestart`** | `kernel32.dll` | Refused: Windows would start the application again without the engine. |
 A registry handle the engine never watched being opened has no knowable key path. Reads on such
 a handle fall through to the host (the documented copy-on-write behavior), while mutations are
@@ -204,7 +204,7 @@ crates/redirector/src/
 │   ├── vault.rs                    # Portable Credential Vault, keyed by target+type (.ppm/system/credentials.json)
 │   └── hooks.rs                    # Cred* API Detours
 │
-├── startup.rs                      # Refuses what would have Windows start the application - ADR-011
+├── startup.rs                      # Refuses what would have Windows start a program - ADR-011
 │
 └── shell/                            # Shell & Profile Isolation
     ├── mod.rs                        # Shell module export & initialization

@@ -224,6 +224,10 @@ pub struct PackageConfig {
         skip_serializing_if = "Option::is_none"
     )]
     pub extract_subpath: Option<RelativePath>,
+    /// The 7-Zip archive inside the extracted payload that holds the application, whatever its
+    /// extension says. `extract_subpath` then names a folder inside that archive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner_archive: Option<RelativePath>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
