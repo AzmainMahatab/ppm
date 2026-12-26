@@ -1848,14 +1848,14 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engine-x64"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "redirector",
 ]
 
 [[package]]
 name = "engine-x86"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "redirector",
 ]
@@ -4069,7 +4069,7 @@ dependencies = [
 
 [[package]]
 name = "injection"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cc",
  "tempfile",
@@ -6119,7 +6119,7 @@ dependencies = [
 
 [[package]]
 name = "portable-profile"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "postage"
@@ -6155,7 +6155,7 @@ checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
 name = "ppm"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "cab",
@@ -6197,7 +6197,7 @@ dependencies = [
 
 [[package]]
 name = "ppm-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "futures",
@@ -6242,14 +6242,14 @@ checksum = "e8cf8e6a8aa66ce33f63993ffc4ea4271eb5b0530a9002db8455ea6050c77bfa"
 
 [[package]]
 name = "probe-x64"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "test-probe",
 ]
 
 [[package]]
 name = "probe-x86"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "test-probe",
 ]
@@ -6684,7 +6684,7 @@ dependencies = [
 
 [[package]]
 name = "redirector"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hex",
  "injection",
@@ -8017,7 +8017,7 @@ dependencies = [
 
 [[package]]
 name = "test-probe"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "windows-sys 0.101.0",
 ]
