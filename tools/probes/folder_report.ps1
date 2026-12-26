@@ -1,5 +1,5 @@
 # Run by a portable PowerShell (`ppm run powershell -NoProfile -File tools/probes/folder_report.ps1`):
-# prints where each per-user folder resolves inside the virtualized process, through every API
+# prints where each per-user folder resolves inside the isolated process, through every API
 # family applications use. A path outside the portable root is a folder the engine misses.
 
 $root = $env:PPM_ROOT
