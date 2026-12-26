@@ -1,16 +1,18 @@
 # Checks how applications get or lose administrator rights where Windows' user account control is on,
 # with `ppm run` started by an administrator who has not been asked yet and by an ordinary user:
 #
-#     ./tools/probes/administrator_question.ps1 -Ppm <path to ppm.exe> -Fixtures <folder>
+#     ./tools/probes/administrator_question.ps1 -Ppm <path to ppm.exe> -Fixtures <folder> [-Desktop <ppm-desktop.exe>]
 #
 # The folder holds the fixture applications windowed-app.exe and demanding-app.exe that
-# `cargo build -p test-probe` builds. Nobody has to click: Windows' policy agrees for the
+# `cargo build -p test-probe` builds. With a desktop app built with `--features driver`, the script
+# also opens applications by clicking them there. Nobody has to click: Windows' policy agrees for the
 # administrator and refuses the ordinary user. Creates two accounts and changes that policy: meant
 # for a disposable machine with an elevated session, such as a CI runner.
-param([Parameter(Mandatory)] [string] $Ppm, [Parameter(Mandatory)] [string] $Fixtures)
+param([Parameter(Mandatory)] [string] $Ppm, [Parameter(Mandatory)] [string] $Fixtures, [string] $Desktop)
 $ErrorActionPreference = "Stop"
 $Ppm = (Resolve-Path $Ppm).Path
 $Fixtures = (Resolve-Path $Fixtures).Path
+if ($Desktop) { $Desktop = (Resolve-Path $Desktop).Path }
 $everyUser = "*S-1-5-32-545:(OI)(CI)F"
 $administrators = "*S-1-5-32-544:(OI)(CI)F"
 
@@ -77,6 +79,42 @@ function Invoke-Application([string] $Root, [string] $Id, [pscredential] $Accoun
     }
 }
 
+# Clicks application $Id in the desktop app, run by $Account, and returns what the application reported.
+function Open-FromDesktop([string] $Root, [string] $Id, [pscredential] $Account) {
+    $report = Join-Path $Root "Home/$Id.txt"
+    Remove-Item $report -ErrorAction Ignore
+    $done = Join-Path $Root "desktop-$Id.txt"
+    $script = Join-Path $Root "desktop-$Id.ps1"
+    @"
+`$start = [Diagnostics.ProcessStartInfo]::new('$Root\ppm-desktop.exe')
+`$start.WorkingDirectory = '$Root'
+`$start.RedirectStandardInput = `$start.RedirectStandardOutput = `$true
+`$start.Environment['PPM_ROOT'] = '$Root'
+`$start.Environment['GPUI_KIT_DRIVER'] = 'stdin'
+`$start.Environment['GPUI_KIT_DRIVER_SIZE'] = '920x640'
+`$window = [Diagnostics.Process]::Start(`$start)
+Start-Sleep 4
+`$answers = foreach (`$command in 'click id:open-$Id', 'wait', 'screenshot $($Root.Replace('\', '/'))/desktop-$Id.png') {
+    if (`$command -eq 'wait') { Start-Sleep 8; continue }
+    `$window.StandardInput.WriteLine(`$command)
+    `$window.StandardInput.Flush()
+    `$answer = `$window.StandardOutput.ReadLineAsync()
+    `$answer.Wait(5000) ? "`$command => `$(`$answer.Result)" : "`$command => no answer"
+}
+`$window.Kill()
+`$answers | Set-Content '$done'
+"@ | Set-Content $script
+    Start-Process pwsh "-NoProfile", "-File", $script -WorkingDirectory $env:SystemRoot -Credential $Account
+    $limit = (Get-Date).AddSeconds(40)
+    while (-not (Test-Path $done) -and (Get-Date) -lt $limit) { Start-Sleep -Milliseconds 300 }
+    [pscustomobject]@{
+        # The desktop app does not wait for the application, so there is no exit code to compare.
+        ExitCode = 0
+        Messages = (Get-Content $done -Raw -ErrorAction Ignore) ?? "the desktop app did not finish"
+        Report   = (Get-Content $report -Raw -ErrorAction Ignore) ?? "did not run"
+    }
+}
+
 $failures = 0
 function Assert-Result([string] $Case, $Result, [int] $ExitCode, [string] $Report, [string] $Message = "") {
     $right = $Result.ExitCode -eq $ExitCode -and $Result.Report -eq $Report -and $Result.Messages.Contains($Message)
@@ -102,6 +140,13 @@ foreach ($kind in "demanding-app", "windowed-app") {
 $closed = New-PortableRoot "closed" "*S-1-5-32-545:(OI)(CI)RX"
 Assert-Result "folder only administrators can write to" (Invoke-Application $closed "demanding-app-ordinary" $null) 1 "did not run" "Only an administrator can write to"
 Assert-Result "asks, ordinary user is refused" (Invoke-Application $shared "demanding-app-administrator" $ordinary) 1 "did not run" "administrator"
+if ($Desktop) {
+    Copy-Item $Desktop (Join-Path $shared "ppm-desktop.exe")
+    foreach ($kind in "demanding-app", "windowed-app") {
+        Assert-Result "$kind, asks, opened in the desktop app" (Open-FromDesktop $shared "$kind-administrator" $administrator) 0 "administrator=true engine=true arguments="
+        Assert-Result "$kind, does not ask, opened in the desktop app" (Open-FromDesktop $shared "$kind-ordinary" $administrator) 0 "administrator=false engine=true arguments="
+    }
+}
 
 if ($failures) { throw "$failures cases are wrong" }
 "all cases are right"
