@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 #[path = "e2e_support/host_registry.rs"]
@@ -140,6 +141,56 @@ impl TestEnvironment {
             .expect("Failed to copy the x86 probe binary");
     }
 
+    /// # Panics
+    /// The program runs longer than a hang allows. It is ended with its children, and what it and the
+    /// engine said is printed.
+    fn output_within_limit(&self, mut command: Command, app: &str) -> Output {
+        // Why: the slowest healthy run takes about 15 seconds on a shared machine.
+        const LIMIT: Duration = Duration::from_secs(90);
+        let said = |stream: &str| self.root().join(format!("{app}.{stream}.txt"));
+        let write_to = |stream: &str| fs::File::create(said(stream)).expect("create an output file");
+        let mut child = command
+            .stdout(write_to("stdout"))
+            .stderr(write_to("stderr"))
+            .spawn()
+            .unwrap_or_else(|error| panic!("Failed to run ppm run {app}: {error}"));
+        let started = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().expect("wait for ppm") {
+                break Some(status);
+            }
+            if started.elapsed() > LIMIT {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let read = |stream: &str| fs::read(said(stream)).expect("read an output file");
+        if let Some(status) = status {
+            return Output {
+                status,
+                stdout: read("stdout"),
+                stderr: read("stderr"),
+            };
+        }
+        let ended = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .output();
+        println!("ending the hung run: {ended:?}");
+        for log in fs::read_dir(self.root().join(".ppm").join("logs")).expect("the engine's logs") {
+            let log = log.expect("a log file").path();
+            println!(
+                "== {}\n{}",
+                log.display(),
+                String::from_utf8_lossy(&fs::read(&log).unwrap_or_default())
+            );
+        }
+        panic!(
+            "ppm run {app} hung.\nStdout: {}\nStderr: {}",
+            String::from_utf8_lossy(&read("stdout")),
+            String::from_utf8_lossy(&read("stderr"))
+        );
+    }
+
     /// Runs `app` through `ppm run` with its registry suite pointed at a freshly seeded host
     /// tree, and asserts afterwards that the run left the real tree exactly as seeded.
     fn run_probe(&self, app: &str) -> Output {
@@ -149,14 +200,27 @@ impl TestEnvironment {
             host_secret::protect(b"saved sign-in"),
         )
         .expect("host-secret.bin");
-        let output = Command::new(self.root().join("ppm.exe"))
+        let run = host_keys.path().rsplit('\\').next().unwrap_or_default();
+        let user_key = host_secret::UserKey::make(format!("PPMTestProbe-User-{run}"));
+        let mut command = Command::new(self.root().join("ppm.exe"));
+        command
             .args(["run", app])
             .current_dir(self.root())
             .env("PPM_ROOT", self.root())
-            .env("PPM_TEST_REGISTRY_ROOT", host_keys.path())
-            .output()
-            .unwrap_or_else(|error| panic!("Failed to run ppm run {app}: {error}"));
+            .env("PPM_TEST_REGISTRY_ROOT", host_keys.path());
+        let output = self.output_within_limit(command, app);
         host_keys.assert_untouched();
+        user_key.assert_untouched();
+        let on_host = |key: &str| host_secret::take_key(&format!("PPMTestProbe-{key}-{run}"));
+        let certificates = ["Certificate", "Bound"].map(on_host);
+        let left = ["Identity", "Deleted", "Removed"].map(on_host);
+        assert_eq!(left, [false; 3], "the application's saved keys are on the host");
+        if output.status.success() {
+            assert_eq!(
+                certificates, [true; 2],
+                "Windows looks on the host for the keys of the application's certificates"
+            );
+        }
         // Why: a probe that crashes says nothing itself; its exit code names the reason.
         println!("ppm run {app}: {}", output.status);
         output
@@ -210,6 +274,10 @@ fn test_e2e_isolation_with_probe() {
         .root()
         .join(r"Home\AppData\Roaming\Microsoft\Windows\Start Menu\Programs");
     assert!(start_menu.is_dir(), "the portable profile must have a Start menu");
+
+    let keys = fs::read_to_string(env.root().join(".ppm").join("system").join("keys.json"))
+        .expect("the application's keys are in the portable root");
+    assert!(keys.contains("PPMTestProbe-Identity") && !keys.contains("PPMTestProbe-Deleted"));
 
     let portable = fs::read(env.root().join("portable-secret.bin")).expect("the probe wrote its secret");
     assert!(

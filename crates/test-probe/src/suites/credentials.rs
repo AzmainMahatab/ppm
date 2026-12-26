@@ -11,6 +11,7 @@ use windows_sys::Win32::Security::Credentials::{
 
 use crate::support::{from_wide_ptr, to_ansi, to_wide};
 
+mod keys;
 mod secrets;
 
 /// RAII owner of a CREDENTIALW returned by CredReadW: the credential is freed through
@@ -30,6 +31,7 @@ impl Drop for OwnedCredential {
 pub(crate) fn run() -> Result<(), String> {
     println!("[SUITE 3/6] Credentials Boundary...");
     secrets::run()?;
+    keys::run()?;
     unsafe {
         let target_w = to_wide("PPMTestTarget");
         let user_w = to_wide("PPMUser");

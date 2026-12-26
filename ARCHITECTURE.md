@@ -122,6 +122,8 @@ graph TD
 | **`RegCloseKey`** | `kernelbase.dll` / `advapi32.dll` | Cleans up handles in `VirtualHandleTable`. |
 | **`CredReadW`/`A`, `CredWriteW`/`A`, `CredDeleteW`/`A`, `CredEnumerateW`/`A`** | `advapi32.dll` | Intercepts credentials and persists to `.ppm/system/credentials.json` (plaintext at rest - see SPEC §3). Reads, deletes and enumerations are clean-roomed: the host credential store is never modified and never leaks into the application. |
 | **`CryptProtectData`, `CryptUnprotectData`** | `crypt32.dll` | Encrypt with a key kept in `.ppm/system/secrets.key`, so an application's saved sign-ins can be read on the next PC. Data Windows encrypted is passed on to Windows. See [ADR-013](docs/adr/013-encrypt-for-the-portable-root.md). |
+| **`NCryptCreatePersistedKey`, `NCryptOpenKey`, `NCryptFinalizeKey`, `NCryptDeleteKey`, `NCryptEnumKeys`, `NCryptFreeObject`, `NCryptFreeBuffer`, `NCryptGetProperty`, `NCryptSetProperty`** | `ncrypt.dll` | Keep keys saved by name in `.ppm/system/keys.json` and give them to the application from memory. A key only the host has is opened there. See [ADR-014](docs/adr/014-keep-saved-keys-in-memory.md). |
+| **`CertCreateSelfSignCertificate`, `CryptFindCertificateKeyProvInfo`, `CertSetCertificateContextProperty`** | `crypt32.dll` | Places the application's key on the host when it becomes the key of a certificate: Windows' TLS looks for it there. |
 | **`SHGetKnownFolderPath`, `SHGetKnownFolderIDList`, `SHGetFolderPathW`/`A`, `SHGetFolderLocation`, `SHGetSpecialFolderPathW`/`A`, `SHGetSpecialFolderLocation`** | `shell32.dll`, `windows.storage.dll` | Asks Windows for the folder's default path; a default inside the host user's profile is moved to the same place under `<root>\Home`. One rule covers every per-user folder, where a list of folder ids missed `Downloads`, `LocalLow` and `Saved Games`. |
 | **`GetUserProfileDirectoryW`/`A`** | `userenv.dll` | Returns `<root>\Home` as user profile directory. The two forms are separate implementations. |
 | **`CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUserW`/`A`** | `userenv.dll` | Windows builds these variables from the user's profile, not from the caller's environment, so `%LOCALAPPDATA%` was the host's. The portable profile's variables are put into the block, and strings are expanded against it. Windows' account library finds its cache this way. The ANSI expansion calls the wide one, but in an x64 process on ARM64 that call bypasses the hook, so both are hooked. |
@@ -208,6 +210,8 @@ crates/redirector/src/
 │   ├── mod.rs                      # Credentials module export & initialization
 │   ├── sealed.rs                   # Encryption With the Portable Root's Own Key (.ppm/system/secrets.key)
 │   ├── protection.rs               # CryptProtectData / CryptUnprotectData Detours
+│   ├── keys.rs                     # Saved Private Keys (.ppm/system/keys.json)
+│   ├── key_storage.rs              # NCrypt* Detours: Named Keys, Given From Memory
 │   ├── vault.rs                    # Portable Credential Vault, keyed by target+type (.ppm/system/credentials.json)
 │   └── hooks.rs                    # Cred* API Detours
 │

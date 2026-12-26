@@ -38,6 +38,9 @@ static CRYPT32_IMPORT: unsafe extern "system" fn(
     *mut CRYPT_INTEGER_BLOB,
 ) -> BOOL = windows_sys::Win32::Security::Cryptography::CryptProtectData;
 
+static NCRYPT_IMPORT: unsafe extern "system" fn(usize) -> HRESULT =
+    windows_sys::Win32::Security::Cryptography::NCryptFreeObject;
+
 // Why declared here: the bindings know this function only as an export of shell32.dll.
 #[cfg_attr(
     target_arch = "x86",
@@ -72,6 +75,7 @@ pub(crate) fn loaded(name: PCWSTR) -> HMODULE {
         &SHELL32_IMPORT,
         &USERENV_IMPORT,
         &CRYPT32_IMPORT,
+        &NCRYPT_IMPORT,
         &WINDOWS_STORAGE_IMPORT,
     ));
     // SAFETY: `name` is a NUL-terminated module name; the lookup takes no loader action.
