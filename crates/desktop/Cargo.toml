@@ -1,0 +1,39 @@
+[package]
+name = "ppm-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "The window for ppm: start, add, update and remove portable applications"
+
+[dependencies]
+anyhow.workspace = true
+futures.workspace = true
+gpui-kit = { workspace = true, features = ["gpui-pre", "component", "assets"] }
+image.workspace = true
+ppm = { path = "../ppm" }
+serde_json.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging"
+] }
+
+[build-dependencies]
+winresource.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+
+[features]
+# Lets a script click and type in the real window of a debug build, to check it by eye.
+driver = ["gpui-kit/driver"]
+
+[lints]
+workspace = true

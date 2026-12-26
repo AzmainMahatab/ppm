@@ -36,6 +36,7 @@ graph TD
 ```
 <USB_ROOT>/
 ├── ppm.exe                             # Master CLI & Runner
+├── ppm-desktop.exe                     # The window
 ├── antigravity.bat                     # Application Launchers
 ├── antigravity-manager.bat
 │
@@ -56,6 +57,7 @@ graph TD
 │   │
 │   └── logs/                           # Runtime logs
 │       ├── ppm.<date>.log              # CLI log, daily, 7 kept (filter: PPM_LOG)
+│       ├── desktop.<date>.log          # Window log, daily, 7 kept (filter: PPM_LOG)
 │       └── redirector.<date>.log       # Engine log, daily, 7 kept (filter: PPM_LOG)
 │
 ├── Apps/                               # Multi-architecture binaries
@@ -213,10 +215,8 @@ crates/ppm/src/
 │
 ├── cli/                            # Command-Line Interface Layer
 │   ├── mod.rs                      # Cli/Commands Definitions & Dispatch
-│   ├── context.rs                  # Root Resolution & Manifest Loading
 │   ├── logging.rs                  # Console (stderr) & rotating file log sinks
-│   ├── pipeline.rs                 # Dependency Ordering & Install Pipeline
-│   ├── pipeline/install_over_https.rs # End-to-end install against a local HTTPS release host
+│   ├── progress.rs                 # Progress bars for the install cycle
 │   └── commands/                   # One Module Per Command
 │       ├── init.rs  run.rs  check.rs  install.rs  update.rs  uninstall.rs
 │       └── clean.rs  link.rs  list.rs  schema.rs  validate.rs
@@ -226,7 +226,9 @@ crates/ppm/src/
 │   ├── arch.rs                     # CpuArch, ArchTarget & Win32 CPU Detection (GetNativeSystemInfo)
 │   ├── config.rs                   # AppManifests, AppDefinition (serde/schemars), reference checks
 │   ├── layout.rs                   # PortableLayout: the single owner of on-disk locations
+│   ├── log_file.rs                 # The rotating file under .ppm/logs each program writes to
 │   ├── relpath.rs                  # Relative paths confined to their base directory
+│   ├── root.rs                     # Root Resolution & Manifest Loading
 │   ├── schema.rs                   # JSON Schema artifact writer
 │   └── assets.rs                   # Embedded per-machine engine builds & default apps.json
 │
@@ -234,6 +236,7 @@ crates/ppm/src/
 │   ├── mod.rs
 │   ├── init.rs                     # Workspace Scaffolding (.ppm/, Apps/, Home/)
 │   ├── runner.rs                   # Process Execution & Win32 Argument Quoting
+│   ├── running.rs                  # Which installed applications have a process running
 │   └── launcher.rs                 # Launcher Scripts: attached (console) or detached (GUI) by PE subsystem
 │
 └── package/                        # Package Domain
@@ -241,7 +244,9 @@ crates/ppm/src/
     ├── pe_info.rs                  # PE Version Header Extractor (GetFileVersionInfoW)
     ├── version.rs                  # Version Resolution & Update Checking
     ├── http.rs                     # HttpClients built once per command (User-Agent, timeouts, trust roots)
-    ├── downloader.rs               # HTTPS-only Downloader with Progress Reporting
+    ├── downloader.rs               # HTTPS-only Downloader, reporting progress and cancellable
+    ├── install.rs                  # Dependency ordering and the install cycle, watched by an InstallObserver
+    ├── install/install_over_https.rs # End-to-end install against a local HTTPS release host
     ├── extractor.rs                # Archive Extractor (NSIS-7z, 7z, Zip, Tar/gzip, CAB, MSI) & atomic swap-in
     ├── msi_layout.rs               # MSI Directory/Component/File/Media tables -> administrative-image paths
     ├── removal.rs                  # uninstall (dependents-aware) and clean (cache, interrupted-install debris)
@@ -267,7 +272,21 @@ crates/probe-x86/                   # test-probe built for i686 (cross-bitness e
 crates/probe-x64/                   # test-probe built for x86_64 (emulated-x64 e2e on ARM64 only)
 ```
 
-### D. Verification Probe & Integration Tests
+### D. `crates/desktop/`
+```
+crates/desktop/                     # ppm-desktop.exe: the window, over the ppm library - ADR-009
+├── assets/                         # Icon (drawn by tools/make_icon.py) and the light and dark theme
+└── src/
+    ├── main.rs                     # Entry: root, log file, theme, window
+    ├── library.rs                  # What the root offers and holds, read in one go
+    ├── icons.rs                    # Icons taken from the applications' executables
+    ├── jobs.rs                     # Install, update, uninstall: one at a time, on a background thread
+    ├── updates.rs                  # The check for newer releases
+    ├── main_window.rs              # State and actions
+    └── main_window/                # Pages, bottom bar and dialogs
+```
+
+### E. Verification Probe & Integration Tests
 ```
 crates/test-probe/                  # Isolated probe package (bin-artifact dev-dependency of ppm)
 ├── src/main.rs                     # Suite Dispatcher (--child / --echo-args / --help modes)
@@ -306,4 +325,4 @@ cargo clippy --workspace --all-targets
 cargo build --release
 ```
 
-**Build Output**: `target/release/ppm.exe`.
+**Build Output**: `target/release/ppm.exe`; `cargo build --release -p ppm-desktop` adds the window.

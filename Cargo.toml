@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/desktop",
     "crates/ppm",
     "crates/probe-x64",
     "crates/probe-x86",
@@ -43,7 +44,12 @@ cc = "1.16"
 clap = "4.6"
 comfy-table = "8.0"
 flate2 = "1.1"
+futures = "0.3"
+# Why defaults off: they bring in the Linux and browser backends.
+gpui-kit = { version = "1.1", default-features = false }
 hex = "0.4"
+# Why defaults off: the window scales pictures and reads no image files.
+image = { version = "0.25", default-features = false }
 indicatif = "0.18"
 msi = "0.11"
 # Why defaults off: ppm only reads PE headers; the writers and other formats are dead weight.
@@ -66,6 +72,7 @@ tracing-appender = "0.2"
 # Why defaults off: ppm and redirector each add only "fmt" and "env-filter".
 tracing-subscriber = { version = "0.3", default-features = false }
 windows-sys = "0.101"
+winresource = "0.1"
 zip = "9.10"
 
 [workspace.lints.rust]

@@ -20,6 +20,8 @@ allow = [
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    # Permissive, and asks for no notice in binaries. Used by xxhash-rust, under the window's gpui-kit.
+    "BSL-1.0",
     "bzip2-1.0.6",
     "CC0-1.0",
     "ISC",

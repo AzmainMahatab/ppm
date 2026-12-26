@@ -19,6 +19,21 @@ Alongside the hooks, the runner builds the child's environment block from `apps.
 (per-app) and `global_env` (any-launch) blocks with `{root}`/`{home}`/`{arch}` templates, with the
 core portable variables shielded from redefinition - see [SPEC.md](SPEC.md) section 3.4.
 
+## Desktop Window
+
+`ppm-desktop.exe` covers daily use without a console:
+
+* **My apps** shows every installed application with its own icon. A click opens it through the
+  same isolation as `ppm run`; a console application opens in a terminal that stays open. A mark
+  shows which applications are running, however they were started.
+* **Add apps** lists the catalog. Installs queue up, show their progress, and can be cancelled
+  while they download; what an application needs comes along.
+* **Updates** are looked for on request and installed one by one or all together. A running
+  application is never updated or removed: the window asks to close it first.
+* **First start**: a folder that is not set up yet can be set up from the window.
+* Follows the system's light or dark setting, works from the keyboard (Ctrl+F searches, Enter
+  opens the only match, Ctrl+1 and Ctrl+2 switch pages) and names its controls for screen readers.
+
 ## Process Identity & Presentation
 
 * **Root-scoped `AppUserModelID`**: `PPM.Portable.<16-hex root hash>.<app identity>` — derived
