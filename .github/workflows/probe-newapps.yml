@@ -1,0 +1,31 @@
+name: Probe
+on:
+  push:
+    branches: ["probe/newapps"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  question:
+    name: question-${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'x64' && 'windows-latest' || 'windows-11-arm' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ppm-${{ matrix.arch }}
+          run-id: 51986388971
+          github-token: ${{ github.token }}
+          path: portable
+      - shell: pwsh
+        run: ./tools/probes/administrator_question.ps1 -Ppm portable/ppm.exe
+      - if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tools/probes/try_managed.ps1
