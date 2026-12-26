@@ -98,6 +98,7 @@
   - [x] R49c Install, update and remove from the window — each works with visible progress and an error that says what to do. [details](docs/roadmap/R49.md#r49c-install-update-and-remove-from-the-window)
   - [x] R49d First start — a folder that is not set up yet can be set up from the window. [details](docs/roadmap/R49.md#r49d-first-start)
   - [x] R49e Ship it — the release holds the window for x64 and ARM64, and it leaves nothing in the host's profile. [details](docs/roadmap/R49.md#r49e-ship-it)
+- [x] R50 A download without the window — who only uses the command line downloads `ppm.exe` alone. [details](docs/roadmap/R50.md#r50-a-download-without-the-window)
 
 ## Side quests
 

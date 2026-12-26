@@ -77,11 +77,14 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
 
 ## Quick Start (End Users)
 
-1. Unpack the release into any directory or the root of a USB flash drive.
+1. Download `ppm-<version>-windows-x64.zip` (or `arm64`) from the
+   [releases](https://github.com/AzmainMahatab/ppm/releases) and unpack it into any directory or
+   the root of a USB flash drive.
 2. Open **`ppm-desktop.exe`**, choose *Set up this folder*, and add the applications you want.
    *My apps* then opens them.
 
-The same from the command line, with **`ppm.exe`**:
+The same from the command line, with **`ppm.exe`**. If that is all you use, the smaller
+`ppm-<version>-windows-x64-cli.zip` leaves the window out:
 
 1. Initialize the portable environment:
    ```bash
@@ -200,6 +203,7 @@ binary, the tag and the source at the tag always agree:
 1. Commit the version bump: `chore(release): x.y.z`, then push and wait for CI.
 2. Run the **Release** workflow (`gh workflow run release.yml -f draft=true` to trial it first).
 
-The workflow refuses a version that is already released. It builds both archives, smoke-tests
-each on its own architecture (the binary must report the release version), attests their
-build provenance and verifies it, and publishes an immutable release.
+The workflow refuses a version that is already released. It builds a full and a
+command-line archive for each architecture, smoke-tests each on its own architecture (the binary
+must report the release version), attests their build provenance and verifies it, and publishes an
+immutable release.

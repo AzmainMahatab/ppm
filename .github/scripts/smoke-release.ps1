@@ -3,7 +3,9 @@
 param(
     [Parameter(Mandatory)] [string] $Archive,
     [Parameter(Mandatory)] [ValidateSet("x64", "arm64")] [string] $Arch,
-    [Parameter(Mandatory)] [string] $Tag
+    [Parameter(Mandatory)] [string] $Tag,
+    # The archive without the window.
+    [switch] $CliOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -51,8 +53,15 @@ $attached = Get-ChildItem (Join-Path $root ".ppm/logs") -Filter "redirector*" |
     Select-String -Pattern "redirector.dll attached to process" -SimpleMatch
 if (-not $attached) { throw "the application ran, but the engine log shows no injection" }
 
+$desktop = Join-Path $root "ppm-desktop.exe"
+if ($CliOnly) {
+    if (Test-Path $desktop) { throw "the command-line archive holds the window" }
+    Write-Output "Command-line archive for ${Arch}: version $Tag, init, run and injection verified"
+    return
+}
+
 # The window opens on the same root, stays open, and closes when asked to.
-$window = Start-Process (Join-Path $root "ppm-desktop.exe") -PassThru
+$window = Start-Process $desktop -PassThru
 $deadline = (Get-Date).AddSeconds(60)
 while (-not $window.MainWindowTitle) {
     if ($window.HasExited) { throw "ppm-desktop exited with $($window.ExitCode) before showing a window" }

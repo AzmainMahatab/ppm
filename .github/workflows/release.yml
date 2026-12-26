@@ -144,41 +144,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --target ${{ matrix.target }} -p ppm-desktop
 
-      - name: Package Release Archive
+      - name: Package Release Archives
         shell: pwsh
-        run: |
-          $tag = "${{ needs.version.outputs.tag }}"
-          if ([string]::IsNullOrWhiteSpace($tag)) {
-            throw "The version job produced no tag"
-          }
-          $zipName = "ppm-$tag-windows-${{ matrix.arch }}.zip"
-          $stagingDir = "staging_${{ matrix.arch }}"
-          
-          New-Item -ItemType Directory -Path $stagingDir -Force
-          Copy-Item "target/${{ matrix.target }}/release/ppm.exe" "$stagingDir/ppm.exe"
-          Copy-Item "target/${{ matrix.target }}/release/ppm-desktop.exe" "$stagingDir/ppm-desktop.exe"
-          Copy-Item "README.md" "$stagingDir/README.md"
-          Copy-Item "ARCHITECTURE.md" "$stagingDir/ARCHITECTURE.md"
-          
-          Compress-Archive -Path "$stagingDir/*" -DestinationPath $zipName -Force
-          
-          $hash = (Get-FileHash -Path $zipName -Algorithm SHA256).Hash.ToLower()
-          [IO.File]::WriteAllText("$PWD/$zipName.sha256", "$hash  $zipName`n")
+        run: ./.github/scripts/package-release.ps1 -Programs "target/${{ matrix.target }}/release" -Arch ${{ matrix.arch }} -Tag "${{ needs.version.outputs.tag }}"
 
-      # Records, signed through Sigstore, that this exact archive was built by this workflow from
+      # Records, signed through Sigstore, that these exact archives were built by this workflow from
       # this commit; anyone can check a download with `gh attestation verify`.
       - name: Attest Build Provenance
         uses: actions/attest-build-provenance@v4
         with:
-          subject-path: ppm-*-windows-${{ matrix.arch }}.zip
+          subject-path: ppm-*-windows-${{ matrix.arch }}*.zip
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v7
         with:
           name: ppm-artifact-${{ matrix.arch }}
           path: |
-            ppm-*-windows-${{ matrix.arch }}.zip
-            ppm-*-windows-${{ matrix.arch }}.zip.sha256
+            ppm-*-windows-${{ matrix.arch }}*.zip
+            ppm-*-windows-${{ matrix.arch }}*.zip.sha256
 
   # ─────────────────────────────────────────────────────────────────────────────
   # STAGE 3: Smoke-test each archive on a runner of its own architecture
@@ -206,11 +189,13 @@ jobs:
           name: ppm-artifact-${{ matrix.arch }}
           path: artifact
 
-      - name: Run init and run from the archive
+      - name: Use both archives as a user would
         shell: pwsh
         run: |
-          $archive = Get-ChildItem artifact -Filter "ppm-*-windows-${{ matrix.arch }}.zip" | Select-Object -First 1
-          ./.github/scripts/smoke-release.ps1 -Archive $archive.FullName -Arch ${{ matrix.arch }} -Tag ${{ needs.version.outputs.tag }}
+          $tag = "${{ needs.version.outputs.tag }}"
+          $archive = "artifact/ppm-$tag-windows-${{ matrix.arch }}"
+          ./.github/scripts/smoke-release.ps1 -Archive "$archive.zip" -Arch ${{ matrix.arch }} -Tag $tag
+          ./.github/scripts/smoke-release.ps1 -Archive "$archive-cli.zip" -Arch ${{ matrix.arch }} -Tag $tag -CliOnly
 
   # ─────────────────────────────────────────────────────────────────────────────
   # STAGE 4: Publish GitHub Release & Checksums
