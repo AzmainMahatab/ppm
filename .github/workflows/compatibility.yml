@@ -5,11 +5,6 @@ name: Application Compatibility
 # changes to ppm: a changed entry is tested where the entries are, in the ppm-catalog repository.
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - "tools/probes/**"
-      - ".github/workflows/compatibility.yml"
-      - ".github/scripts/run-catalog-app.ps1"
 
 permissions:
   contents: read
