@@ -6,10 +6,12 @@
 [![Isolation: Pre--ALPC Vault](https://img.shields.io/badge/Isolation-Pre--ALPC%20Vault-teal.svg)](#)
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL_2.0-brightgreen.svg)](LICENSE)
 
-A lightweight, single-binary portable application runner, virtualization engine, and multi-architecture package manager for Windows.
+A lightweight portable application runner, virtualization engine, and multi-architecture package manager for Windows, with a window for everyday use and a command line for everything.
 
 ## Features
 
+* **A window** — your applications as icons to open, a catalog to add from, updates and removal,
+  in light and dark.
 * **User-Mode Virtualization** — five isolation boundaries enforced via Microsoft Detours:
   Copy-on-Write registry, isolated credential vault, shell known-folder redirection,
   child-process re-injection, and root-scoped process identity (`AppUserModelID` +
@@ -29,6 +31,7 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
 ```
 <USB_ROOT>/
 ├── ppm.exe                             # Master CLI & Runner
+├── ppm-desktop.exe                     # The window
 ├── antigravity.bat                     # Application Launchers
 ├── antigravity-manager.bat
 │
@@ -49,6 +52,7 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
 │   │
 │   └── logs/                           # Runtime logs
 │       ├── ppm.<date>.log              # CLI log, daily, 7 kept (filter: PPM_LOG)
+│       ├── desktop.<date>.log          # Window log, daily, 7 kept (filter: PPM_LOG)
 │       └── redirector.<date>.log       # Engine log, daily, 7 kept (filter: PPM_LOG)
 │
 ├── Apps/                               # Multi-architecture binaries
@@ -73,12 +77,17 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
 
 ## Quick Start (End Users)
 
-1. Copy **`ppm.exe`** to any directory or the root of a USB flash drive.
-2. Initialize the portable environment:
+1. Unpack the release into any directory or the root of a USB flash drive.
+2. Open **`ppm-desktop.exe`**, choose *Set up this folder*, and add the applications you want.
+   *My apps* then opens them.
+
+The same from the command line, with **`ppm.exe`**:
+
+1. Initialize the portable environment:
    ```bash
    ppm.exe init
    ```
-3. Pick applications and install them:
+2. Pick applications and install them:
    ```bash
    # List the catalog
    ppm.exe list
@@ -94,7 +103,7 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
    GitHub limits how many requests one network address may make each hour. If `ppm` reports that
    limit, try again later or set `GITHUB_TOKEN` to a GitHub access token; it needs no permissions
    and is sent only to GitHub's API.
-4. Run your applications: double-click `notepad-plus-plus.bat`, or run
+3. Run your applications: double-click `notepad-plus-plus.bat`, or run
    `ppm.exe run notepad-plus-plus`.
 
 ### Shipped Catalog
@@ -180,7 +189,8 @@ cargo build --release
 cargo test --workspace
 ```
 
-**Build Output**: `target/release/ppm.exe`.
+**Build Output**: `target/release/ppm.exe`, and `target/release/ppm-desktop.exe` with
+`cargo build --release -p ppm-desktop`.
 
 ### Releasing
 

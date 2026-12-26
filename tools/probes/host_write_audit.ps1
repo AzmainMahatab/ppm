@@ -1,17 +1,19 @@
-# Runs one installed application under ppm on a disposable machine and lists, from Windows' own
-# security audit, every write its processes made outside the portable root, and how each of its
-# processes was started. Unlike a scan of time stamps, an audit names the process behind a write.
+# Runs one installed application under ppm, or ppm's own window, on a disposable machine and lists,
+# from Windows' own security audit, every write its processes made outside the portable root, and
+# how each of its processes was started. Unlike a scan of time stamps, an audit names the process
+# behind a write.
 #
-#     ./tools/probes/host_write_audit.ps1 -Root <portable root> -App <id> [-Arguments <text>] [-Rights restricted]
+#     ./tools/probes/host_write_audit.ps1 -Root <portable root> [-App <id>] [-Arguments <text>] [-Rights restricted]
 #
-# The application is closed as a user would, so what it saves on its way out is seen too. The script
-# also writes to the watched places itself, and fails if the audit does not show those writes.
+# Without -App the window is watched. The program is closed as a user would, so what it saves on its
+# way out is seen too. The script also writes to the watched places itself, and fails if the audit
+# does not show those writes.
 #
 # Needs an elevated session and changes the machine's audit policy and the audit rules of the user's
 # profile, ProgramData and HKCU, so it is meant for a CI runner or a virtual machine.
 param(
     [Parameter(Mandatory)] [string] $Root,
-    [Parameter(Mandatory)] [string] $App,
+    [string] $App = "",
     [string] $Arguments = "",
     [ValidateSet("full", "restricted")] [string] $Rights = "full",
     [int] $Seconds = 20,
@@ -66,14 +68,16 @@ foreach ($key in $controlKeys) {
     Remove-ItemProperty "HKCU:\$key" $control
 }
 
-$ppm = Join-Path $Root "ppm.exe"
+$program = Join-Path $Root ($App ? "ppm.exe" : "ppm-desktop.exe")
+$command = $App ? "run $App $Arguments" : $Arguments
 if ($Rights -eq "restricted") {
     icacls $Root /grant "*S-1-5-32-545:(OI)(CI)F" /T /Q | Out-Null
     # Basic-user trust level: the same account with its administrator membership disabled.
-    runas /trustlevel:0x20000 "$ppm run $App $Arguments"
+    runas /trustlevel:0x20000 "$program $command"
     if ($LASTEXITCODE -ne 0) { throw "runas: $LASTEXITCODE" }
 } else {
-    Start-Process $ppm "run $App $Arguments" -WorkingDirectory $Root -NoNewWindow
+    $start = $command ? @{ ArgumentList = $command } : @{}
+    Start-Process $program @start -WorkingDirectory $Root -NoNewWindow
 }
 Start-Sleep $Seconds
 

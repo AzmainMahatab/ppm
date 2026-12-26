@@ -90,6 +90,15 @@
 - [x] R46 A process sees what another has just written to the registry — a registry read returns the latest value any process of the application has written. [details](docs/roadmap/R46.md#r46-a-process-sees-what-another-has-just-written-to-the-registry)
 - [x] R47 Windows' sign-in cache is written on the host — starting Visual Studio Code leaves the host's sign-in cache unchanged. [details](docs/roadmap/R47.md#r47-windows-sign-in-cache-is-written-on-the-host)
 
+## Desktop application
+
+- [x] R49 A window for ppm — everything a user does with applications day to day works from a window, without a console. [details](docs/roadmap/R49.md#r49-a-window-for-ppm)
+  - [x] R49a One install cycle for console and window — both show the same stages, and a download can be cancelled without harming what is installed. [details](docs/roadmap/R49.md#r49a-one-install-cycle-for-console-and-window)
+  - [x] R49b Start applications from the window — installed applications show with their own icons, open with one click, and show that they are running. [details](docs/roadmap/R49.md#r49b-start-applications-from-the-window)
+  - [x] R49c Install, update and remove from the window — each works with visible progress and an error that says what to do. [details](docs/roadmap/R49.md#r49c-install-update-and-remove-from-the-window)
+  - [x] R49d First start — a folder that is not set up yet can be set up from the window. [details](docs/roadmap/R49.md#r49d-first-start)
+  - [x] R49e Ship it — the release holds the window for x64 and ARM64, and it leaves nothing in the host's profile. [details](docs/roadmap/R49.md#r49e-ship-it)
+
 ## Side quests
 
 - [x] S1 Badge monitor polls every 500 ms — windows are badged from window events, without a timer. [details](docs/roadmap/S1.md#s1-badge-monitor-polls-every-500-ms)

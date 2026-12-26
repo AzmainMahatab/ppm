@@ -51,4 +51,20 @@ $attached = Get-ChildItem (Join-Path $root ".ppm/logs") -Filter "redirector*" |
     Select-String -Pattern "redirector.dll attached to process" -SimpleMatch
 if (-not $attached) { throw "the application ran, but the engine log shows no injection" }
 
-Write-Output "Release archive for ${Arch}: version $Tag, init, run and injection verified"
+# The window opens on the same root, stays open, and closes when asked to.
+$window = Start-Process (Join-Path $root "ppm-desktop.exe") -PassThru
+$deadline = (Get-Date).AddSeconds(60)
+while (-not $window.MainWindowTitle) {
+    if ($window.HasExited) { throw "ppm-desktop exited with $($window.ExitCode) before showing a window" }
+    if ((Get-Date) -gt $deadline) { $window.Kill(); throw "ppm-desktop showed no window within 60 seconds" }
+    Start-Sleep -Milliseconds 200
+    $window.Refresh()
+}
+if ($window.MainWindowTitle -ne "ppm") { throw "ppm-desktop shows '$($window.MainWindowTitle)'" }
+if (-not $window.CloseMainWindow() -or -not $window.WaitForExit(30000)) {
+    $window.Kill()
+    throw "ppm-desktop did not close"
+}
+if ($window.ExitCode -ne 0) { throw "ppm-desktop exited with $($window.ExitCode)" }
+
+Write-Output "Release archive for ${Arch}: version $Tag, init, run, injection and the window verified"

@@ -137,7 +137,12 @@ jobs:
           rustup target add ${{ matrix.target }}
 
       - name: Compile Release Binary
-        run: cargo build --release --target ${{ matrix.target }}
+        # Two builds: in one, Cargo would give ppm.exe the dependency features that only the
+        # window asks for.
+        run: |
+          cargo build --release --target ${{ matrix.target }} -p ppm
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --target ${{ matrix.target }} -p ppm-desktop
 
       - name: Package Release Archive
         shell: pwsh
@@ -151,6 +156,7 @@ jobs:
           
           New-Item -ItemType Directory -Path $stagingDir -Force
           Copy-Item "target/${{ matrix.target }}/release/ppm.exe" "$stagingDir/ppm.exe"
+          Copy-Item "target/${{ matrix.target }}/release/ppm-desktop.exe" "$stagingDir/ppm-desktop.exe"
           Copy-Item "README.md" "$stagingDir/README.md"
           Copy-Item "ARCHITECTURE.md" "$stagingDir/ARCHITECTURE.md"
           
