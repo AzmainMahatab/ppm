@@ -7,6 +7,7 @@ pub(crate) mod persist;
 pub mod process;
 pub mod registry;
 pub mod shell;
+pub mod startup;
 pub(crate) mod winstr;
 
 pub type BOOL = i32;
@@ -73,11 +74,12 @@ pub unsafe extern "system" fn DllMain(
 
             tracing::info!("redirector.dll attached to process (PID: {})", std::process::id());
 
-            // Initialize every isolation boundary: registry, process spawning, credentials, shell
+            // Initialize every isolation boundary: registry, process spawning, credentials, shell, startup
             registry::init_hooks();
             process::init_hooks();
             credentials::init_hooks();
             shell::init_hooks();
+            startup::init_hooks();
         }
         DLL_PROCESS_DETACH => {
             // Note: Keep DllMain clean on process detach to avoid TLS teardown issues

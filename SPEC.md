@@ -64,6 +64,7 @@ published as `catalog-v1.json` (ADR-010):
 | 3 | Credentials | Credentials are stored in `.ppm/system/credentials.json`, indexed by target name *and* credential type. The host credential store is never written, never deleted from, and never enumerated into the application. Every call reads the file, and a change holds a lock from the read to the write, so the processes of an application see and keep each other's credentials; a change that cannot be saved fails. See 3.2 for the at-rest representation. |
 | 4 | Shell Paths | Every folder whose Windows default lies in the user profile resolves to the same place under `Home/`, through the known-folder, CSIDL and item-list APIs, and is created when missing. Where the host user moved a folder to (Ex: `Downloads` on another drive) is ignored. The registry keys that record these folders (`User Shell Folders`, `Shell Folders`) name the same places. So do the environments Windows builds from the user's profile (`CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUser`). Machine-wide folders such as `ProgramData` keep their host path, unless the application's `env` block sets the `ProgramData` variable: the folder APIs then name that place too. |
 | 5 | Process Identity | A root-scoped identity exists from the first instant of process execution; app-initiated identity calls are re-parented into the same namespace. |
+| 6 | Startup | Windows never starts an application by itself, because it would start it without the engine. The Task Scheduler's COM classes are refused with `E_ACCESSDENIED` and `RegisterApplicationRestart` with `E_FAIL`; `Run` entries and startup shortcuts are kept in the portable root by boundaries 1 and 4 (ADR-011). |
 
 ### 3.1 Identity Format
 
@@ -152,16 +153,17 @@ Home/                    the applications' user profile
 
 ## 5. Probe & Exit-Code Contract
 
-`test-probe` runs five boundary suites sequentially under full injection:
+`test-probe` runs six boundary suites sequentially under full injection:
 
 | Exit code | Meaning |
 | :--- | :--- |
-| 0 | All five boundary suites passed |
+| 0 | All six boundary suites passed |
 | 1 | Registry suite failure |
 | 2 | Shell paths suite failure |
 | 3 | Credentials suite failure |
 | 4 | Process injection suite failure |
 | 5 | Process identity suite failure |
+| 6 | Startup suite failure |
 
 Arbitration depth: the process-identity suite additionally sets an app-requested identity
 through the real shell32 export and asserts it is re-parented into the same root-scoped

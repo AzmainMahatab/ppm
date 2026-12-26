@@ -1,7 +1,7 @@
 //! Win32 isolation verification probe.
 //!
 //! Each module in `suites/` verifies one isolation boundary contract live, under
-//! full redirector injection. Exit codes 1-5 identify the failing suite.
+//! full redirector injection. Exit codes 1-6 identify the failing suite.
 
 mod suites;
 mod support;
@@ -52,7 +52,11 @@ fn main() {
         eprintln!("[FAIL] {e}");
         std::process::exit(5);
     }
+    if let Err(e) = suites::startup::run() {
+        eprintln!("[FAIL] {e}");
+        std::process::exit(6);
+    }
 
-    println!("=== ALL 5 BOUNDARY SUITES PASSED SUCCESSFULLY! ===");
+    println!("=== ALL 6 BOUNDARY SUITES PASSED SUCCESSFULLY! ===");
     std::process::exit(0);
 }

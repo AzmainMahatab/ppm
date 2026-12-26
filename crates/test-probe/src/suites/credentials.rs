@@ -26,7 +26,7 @@ impl Drop for OwnedCredential {
 }
 
 pub(crate) fn run() -> Result<(), String> {
-    println!("[SUITE 3/5] Credentials Boundary...");
+    println!("[SUITE 3/6] Credentials Boundary...");
     unsafe {
         let target_w = to_wide("PPMTestTarget");
         let user_w = to_wide("PPMUser");

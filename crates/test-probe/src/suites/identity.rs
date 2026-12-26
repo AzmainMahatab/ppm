@@ -13,7 +13,7 @@ use windows_sys::core::HRESULT;
 use crate::support::from_wide_ptr;
 
 pub(crate) fn run() -> Result<(), String> {
-    println!("[SUITE 5/5] Process Identity Boundary...");
+    println!("[SUITE 5/6] Process Identity Boundary...");
     unsafe {
         let mut aumid_ptr: *mut u16 = ptr::null_mut();
         let hr = GetCurrentProcessExplicitAppUserModelID(&mut aumid_ptr);

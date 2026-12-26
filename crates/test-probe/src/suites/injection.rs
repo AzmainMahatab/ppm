@@ -39,7 +39,7 @@ pub(crate) fn run() -> Result<(), String> {
         ));
     }
 
-    println!("[SUITE 4/5] Process Injection Boundary...");
+    println!("[SUITE 4/6] Process Injection Boundary...");
 
     let child_command = child_command_line()?;
     spawn_via_create_process_w(&child_command)?;

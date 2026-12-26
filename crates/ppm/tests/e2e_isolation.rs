@@ -446,7 +446,7 @@ fn test_e2e_x86_application_runs_isolated() {
         "the x86 probe must pass every boundary suite. Stdout: {stdout}\nStderr: {stderr}"
     );
     assert!(
-        stdout.contains("ALL 5 BOUNDARY SUITES PASSED"),
+        stdout.contains("ALL 6 BOUNDARY SUITES PASSED"),
         "every suite must have run. Stdout: {stdout}"
     );
 }
@@ -471,7 +471,7 @@ fn test_e2e_root_with_a_non_ascii_path_runs_isolated() {
         "a root under 'Portable Café' must launch isolated. Stdout: {stdout}\nStderr: {stderr}"
     );
     assert!(
-        stdout.contains("ALL 5 BOUNDARY SUITES PASSED"),
+        stdout.contains("ALL 6 BOUNDARY SUITES PASSED"),
         "every suite must have run. Stdout: {stdout}"
     );
 }
@@ -497,7 +497,7 @@ fn test_e2e_emulated_x64_application_runs_isolated_on_arm64() {
         "the emulated x64 probe must pass every boundary suite. Stdout: {stdout}\nStderr: {stderr}"
     );
     assert!(
-        stdout.contains("ALL 5 BOUNDARY SUITES PASSED"),
+        stdout.contains("ALL 6 BOUNDARY SUITES PASSED"),
         "every suite must have run. Stdout: {stdout}"
     );
 }

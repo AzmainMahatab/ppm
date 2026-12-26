@@ -94,6 +94,7 @@ graph TD
 │ 3. Credentials       │ advapi32.dll                  │ Cred Read/Write/Delete/Enumerate│
 │ 4. Shell Paths       │ shell32 / windows.storage.dll │ Known Folders / Profile Paths   │
 │ 5. Process Identity  │ shell32.dll                   │ SetCurrentProcessExplicitAppId  │
+│ 6. Startup           │ combase.dll / kernel32.dll    │ Task Scheduler, Restart Request │
 └──────────────────────┴───────────────────────────────┴─────────────────────────────────┘
 ```
 
@@ -121,6 +122,8 @@ graph TD
 | **`GetUserProfileDirectoryW`/`A`** | `userenv.dll` | Returns `<root>\Home` as user profile directory. The two forms are separate implementations. |
 | **`CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUserW`/`A`** | `userenv.dll` | Windows builds these variables from the user's profile, not from the caller's environment, so `%LOCALAPPDATA%` was the host's. The portable profile's variables are put into the block, and strings are expanded against it. Windows' account library finds its cache this way. The ANSI expansion calls the wide one, but in an x64 process on ARM64 that call bypasses the hook, so both are hooked. |
 | **`SetCurrentProcessExplicitAppUserModelID`** | `shell32.dll` | Proactively sets a root-scoped identity (`PPM.Portable.<root-hash>.<App>`) during DLL attach, and maps app-initiated calls into the same isolated domain. |
+| **`CoCreateInstance`, `CoCreateInstanceEx`, `CoGetClassObject`** | `combase.dll` | Refuse the two Task Scheduler classes and forward every other class. A service stores the tasks, so no hook on the application's own writes sees them - see ADR-011. |
+| **`RegisterApplicationRestart`** | `kernel32.dll` | Refused: Windows would start the application again without the engine. |
 A registry handle the engine never watched being opened has no knowable key path. Reads on such
 a handle fall through to the host (the documented copy-on-write behavior), while mutations are
 refused with `ERROR_INVALID_HANDLE`: writing through to the host would breach the boundary, and
@@ -200,6 +203,8 @@ crates/redirector/src/
 │   ├── mod.rs                      # Credentials module export & initialization
 │   ├── vault.rs                    # Portable Credential Vault, keyed by target+type (.ppm/system/credentials.json)
 │   └── hooks.rs                    # Cred* API Detours
+│
+├── startup.rs                      # Refuses what would have Windows start the application - ADR-011
 │
 └── shell/                            # Shell & Profile Isolation
     ├── mod.rs                        # Shell module export & initialization
@@ -300,7 +305,8 @@ crates/test-probe/                  # Isolated probe package (bin-artifact dev-d
     ├── shell.rs                    # Known-Folder Redirection
     ├── credentials.rs              # Credential Vault
     ├── injection.rs                # Child-Process Re-Injection
-    └── identity.rs                 # Taskbar AUMID Contract
+    ├── identity.rs                 # Taskbar AUMID Contract
+    └── startup.rs                  # No Start by Windows Itself
 
 crates/ppm/tests/
 ├── e2e_isolation.rs           # Integration test consuming the probe via CARGO_BIN_FILE_* edge

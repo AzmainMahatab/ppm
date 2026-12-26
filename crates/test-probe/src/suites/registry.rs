@@ -35,7 +35,7 @@ fn probe_root() -> Result<String, String> {
 }
 
 pub(crate) fn run() -> Result<(), String> {
-    println!("[SUITE 1/5] Registry Boundary (Copy-on-Write)...");
+    println!("[SUITE 1/6] Registry Boundary (Copy-on-Write)...");
     let root = probe_root()?;
 
     copy_on_write_value_round_trip(&root)?;

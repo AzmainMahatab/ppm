@@ -19,10 +19,10 @@ does not protect the host from untrusted software.
   in light and dark.
 * **A catalog that stays current** — new and corrected applications arrive by themselves, in a
   signed list; `ppm` itself need not be downloaded again.
-* **Nothing left behind** — five isolation boundaries, enforced with Microsoft Detours:
+* **Nothing left behind** — six isolation boundaries, enforced with Microsoft Detours:
   Copy-on-Write registry, isolated credential vault, shell known-folder redirection,
-  child-process re-injection, and root-scoped process identity (`AppUserModelID` +
-  Portable Mode overlay badge).
+  child-process re-injection, root-scoped process identity (`AppUserModelID` +
+  Portable Mode overlay badge), and no start by Windows itself.
 * **Multi-Architecture Package Management** — x64/arm64 binary organization, host-architecture
   routing, dependency-DAG resolution, PE-header version detection, and zip/7z/CAB/MSI installs.
 * **Deterministic Portable Layout** — fully self-contained `.ppm/` + `Apps/` + `Home/` structure.

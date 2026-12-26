@@ -50,7 +50,7 @@ const CSIDL_FOLDERS: [(&str, u32, &str); 5] = [
 ];
 
 pub(crate) fn run() -> Result<(), String> {
-    println!("[SUITE 2/5] Shell Paths Boundary...");
+    println!("[SUITE 2/6] Shell Paths Boundary...");
     let root = std::env::var("PPM_ROOT").map_err(|error| format!("PPM_ROOT: {error}"))?;
     let home = Path::new(&root).join("Home");
     let of_windows_storage = windows_storage_query()?;

@@ -104,7 +104,8 @@ catalog ran on clean x64 machines of their own, once as administrator and once a
 - The scan skips `ProgramData\Microsoft` and looks three levels deep into Documents, Downloads and
   similar folders. It does not list deletions or keys outside `HKCU`.
 - The audit ran on x64 only. It credits a write to the application's own processes, so what a Windows service
-  writes on their behalf is not listed.
+  writes on their behalf is not listed. `tools/probes/autostart_report.ps1` covers the part of it that makes
+  Windows start something: tasks, `Run` values, startup shortcuts, services and transfer jobs (R52).
 
 Repeat the runs when the engine's hooks change or an application joins the catalog.
 
