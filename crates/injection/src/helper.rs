@@ -3,7 +3,7 @@
 //! # Why a handshake
 //! Detours judges the helper by its exit code, and `rundll32` exits 0 even when it cannot load
 //! the engine at all, so a failed helper looked like a successful one and the child ran outside
-//! virtualization. The injector cannot always check the child itself: a 32-bit process cannot
+//! isolation. The injector cannot always check the child itself: a 32-bit process cannot
 //! read a 64-bit child's memory. The helper always can - it has the child's bitness - so it
 //! verifies its own work and then sets a named event the injector created for this child. The
 //! injector accepts the injection only when the event is set; a helper that never ran our code

@@ -1,21 +1,20 @@
 # Repository Configuration & Topic Tags
 repository:
   name: ppm
-  description: "Lightweight user-mode Windows virtualization engine and multi-architecture portable package manager"
+  description: "Carry your Windows apps and their settings in one folder or on a USB drive, without cluttering the PC you use them on"
   homepage: ""
   topics:
     - windows
-    - virtualization
+    - portable
     - portable-apps
-    - detours
-    - ntdll
-    - copy-on-write
+    - usb-drive
     - package-manager
+    - app-isolation
+    - detours
     - rust
     - arm64
     - x64
     - win32
-    - sandboxing
   features:
     issues: true
     projects: false

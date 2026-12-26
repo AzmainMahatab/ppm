@@ -502,9 +502,9 @@ fn run_monitor() {
 }
 
 /// Starts the badge monitor once per process. It badges this process's own windows: each
-/// virtualized process runs its own monitor, so every window of the session is covered, and a
-/// window of a process that runs outside virtualization is not badged as if it were inside.
-/// Best-effort by design: a spawn failure only forfeits the badge, never the virtualization.
+/// isolated process runs its own monitor, so every window of the session is covered, and a
+/// window of a process that runs outside isolation is not badged as if it were inside.
+/// Best-effort by design: a spawn failure only forfeits the badge, never the isolation.
 pub fn start_taskbar_monitor() {
     if MONITOR_RUNNING.swap(true, Ordering::SeqCst) {
         return;

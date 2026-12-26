@@ -15,7 +15,7 @@ type FnSetCurrentProcessExplicitAppUserModelID = unsafe extern "system" fn(*cons
 static REAL_SET_APP_USER_MODEL_ID: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static ROOT_HASH: LazyLock<String> = LazyLock::new(compute_root_hash);
 
-// Intention: Namespace every virtualized identity as
+// Intention: Namespace every isolated identity as
 //             PPM.Portable.<root-hash-16hex>.<Identity>.
 // Why: Microsoft requires the same AppUserModelID across all windows and processes of one
 //      application, and the portable root is the isolation boundary - the same app unpacked at
@@ -117,7 +117,7 @@ fn format_aumid(root_hash: &str, identity: &str) -> String {
 /// Proactively establishes the isolated identity during DLL attach, before any window can
 /// exist. Reactive-only interception would leave the majority of applications - which never
 /// call SetCurrentProcessExplicitAppUserModelID - grouped under their host-derived implicit
-/// identity, out of sync with the virtualized profile (the documented first-commit behavior,
+/// identity, out of sync with the isolated profile (the documented first-commit behavior,
 /// evolved to dynamic per-root derivation).
 /// # Safety
 /// `shell32` must be a live module handle exposing `SetCurrentProcessExplicitAppUserModelID`.

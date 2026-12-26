@@ -474,7 +474,7 @@ unsafe extern "system" fn hook_reg_open_key_ex_w(
 /// own pointers.
 fn open_key_virtually(hkey: HKEY, subkey: &str, phk_result: *mut HKEY, host_open: impl Fn() -> i32) -> i32 {
     let Target::Resolved { path, synthetic } = resolve_subkey(hkey, subkey) else {
-        // A base key Windows cannot name is not virtualized; a read-side open falls through to the
+        // A base key Windows cannot name is not isolated; a read-side open falls through to the
         // host, which is the documented copy-on-write behavior for anything the overlay does
         // not shadow.
         return host_open();
@@ -732,7 +732,7 @@ unsafe extern "system" fn hook_reg_get_value_w(
         // Why the subkey-less form is resolved here too, rather than forwarded: the
         // re-entrancy guard is one flag for the whole registry module, so a forwarded call
         // would re-enter `hook_reg_query_value_ex_w` with the guard already held and take its
-        // unvirtualized fallback. Forwarding would therefore *break* the form that works today.
+        // unisolated fallback. Forwarding would therefore *break* the form that works today.
         // Resolving both forms here keeps one path and no nesting.
         get_value_virtually(
             "RegGetValueW",
@@ -1394,7 +1394,7 @@ unsafe extern "system" fn hook_reg_delete_key_w(hkey: HKEY, lp_sub_key: *const u
 }
 
 /// `RegDeleteKeyExW` reaches `RegDeleteKeyExInternalW` without passing through
-/// `RegDeleteKeyW`, so leaving it unhooked let a virtualized application delete keys in the
+/// `RegDeleteKeyW`, so leaving it unhooked let an isolated application delete keys in the
 /// real host registry.
 ///
 /// `samDesired` carries only the `KEY_WOW64_*` view selector here; the overlay keeps a single
@@ -1415,7 +1415,7 @@ unsafe extern "system" fn hook_reg_delete_key_ex_w(
 }
 
 /// `RegDeleteTreeW` walks the subtree through internal entry points and deletes it with
-/// `RegDeleteKeyExInternalW`, so leaving it unhooked let a virtualized application erase whole
+/// `RegDeleteKeyExInternalW`, so leaving it unhooked let an isolated application erase whole
 /// host registry subtrees.
 unsafe extern "system" fn hook_reg_delete_tree_w(hkey: HKEY, lp_sub_key: *const u16) -> i32 {
     let real_fn: FnRegDeleteTreeW = unsafe { std::mem::transmute(load_trampoline(&REAL_REG_DELETE_TREE_W)) };
@@ -1454,7 +1454,7 @@ unsafe extern "system" fn hook_reg_close_key(hkey: HKEY) -> i32 {
 ///
 /// # Why
 /// Frameworks that reach HKCU through this API used to hand the engine an unknown handle, and
-/// an unknown handle now refuses mutations. Registering it keeps those writes virtualized
+/// an unknown handle now refuses mutations. Registering it keeps those writes isolated
 /// instead of turning a silent misfiling into a visible failure.
 unsafe extern "system" fn hook_reg_open_current_user(sam_desired: u32, phk_result: *mut HKEY) -> i32 {
     let real_fn: FnRegOpenCurrentUser =
@@ -2000,7 +2000,7 @@ unsafe fn query_info_key_virtually<C: NameUnit>(
 /// # Why per-export resolution
 /// kernelbase and advapi32 export overlapping but incomplete registry API sets - this
 /// build of kernelbase, for example, does not export RegDeleteKeyW at all. Choosing one
-/// module up front left that API unhooked, so a virtualized app's RegDeleteKeyW deleted
+/// module up front left that API unhooked, so an isolated app's RegDeleteKeyW deleted
 /// keys in the real host registry: a Copy-on-Write boundary hole that surfaced only as
 /// a per-attach warning. Resolving each export independently keeps every API hooked on
 /// whichever module actually carries it.

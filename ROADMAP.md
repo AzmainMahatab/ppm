@@ -2,19 +2,24 @@
 
 ## Goals
 
-- **Purpose**: run ordinary Windows applications from any folder or USB drive, on any x64 or ARM64
-  PC, with their settings, credentials and profile travelling with them. `ppm.exe`, or its window
+- **Purpose**: carry ordinary Windows applications, with their settings, credentials and profile, in
+  one folder or on a USB drive, and use them on any x64 or ARM64 PC. `ppm.exe`, or its window
   `ppm-desktop.exe`, installs, updates, runs and removes them.
-- **The host stays untouched**: an application's registry writes, credentials and profile data stay
-  in the portable root. If a process cannot be isolated, its launch fails with the real error; the
-  only exception is a child whose own security policy forbids injection.
+- **The host stays clean**: isolation keeps an application's data with the application and off the
+  PC; it does not protect the PC from the application. Registry writes, credentials and profile data
+  stay in the portable root. If a process cannot be isolated, its launch fails with the real error;
+  the only exception is a child whose own security policy forbids injection.
 - **Self-contained and relocatable**: everything lives under `.ppm/`, `Apps/` and `Home/`, and
   keeps working when the drive letter, path or PC changes.
 - **Trustworthy installs**: downloads use HTTPS, archives cannot write outside their folder, a
-  failed update keeps the previous version, and releases carry verifiable build provenance.
+  failed update keeps the previous version, the application catalog is signed, and releases carry
+  verifiable build provenance.
+- **Applications change without a new `ppm`**: the catalog is maintained and published on its own,
+  and the user's own entries always win over it.
 - **Proven scope**: an isolation boundary ships only when a real application needs it and the live
   probe verifies it on real Windows.
 - **Non-goals**:
+  - virtualization: no virtual machine, container or emulated Windows
   - a security sandbox for untrusted or malicious software
   - encrypting stored credentials: whoever holds the drive holds its secrets
   - kernel drivers

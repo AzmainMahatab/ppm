@@ -40,14 +40,14 @@ pub(crate) fn run() -> Result<(), String> {
 
     copy_on_write_value_round_trip(&root)?;
     reg_get_value_with_subkey_reads_the_overlay(&root)?;
-    delete_key_ex_is_virtualized(&root)?;
-    delete_tree_is_virtualized(&root)?;
+    delete_key_ex_is_isolated(&root)?;
+    delete_tree_is_isolated(&root)?;
     enumeration_reflects_the_boundary(&root)?;
     ansi::run(&root)?;
     names::run(&root)?;
     native::run(&root)?;
     // Runs last: it tombstones the whole probe subtree.
-    delete_key_is_virtualized(&root)?;
+    delete_key_is_isolated(&root)?;
 
     println!("  -> Registry Boundary PASSED!");
     Ok(())
@@ -212,7 +212,7 @@ fn reg_get_value_with_subkey_reads_the_overlay(root: &str) -> Result<(), String>
         let read_str = from_wide_ptr(buf.as_ptr());
         if read_str != "OverlayAnswer" {
             return Err(format!(
-                "RegGetValueW read '{read_str}' instead of the overlay value: the subkey open escaped virtualization"
+                "RegGetValueW read '{read_str}' instead of the overlay value: the subkey open escaped isolation"
             ));
         }
         if val_type != REG_SZ {
@@ -224,7 +224,7 @@ fn reg_get_value_with_subkey_reads_the_overlay(root: &str) -> Result<(), String>
 
 /// Regression: `RegDeleteKeyExW` reaches `RegDeleteKeyExInternalW` without passing through
 /// `RegDeleteKeyW`, so it used to delete keys in the real host registry.
-fn delete_key_ex_is_virtualized(root: &str) -> Result<(), String> {
+fn delete_key_ex_is_isolated(root: &str) -> Result<(), String> {
     let subkey = format!("{root}\\DeleteKeyEx");
 
     unsafe {
@@ -241,7 +241,7 @@ fn delete_key_ex_is_virtualized(root: &str) -> Result<(), String> {
 }
 
 /// Regression: `RegDeleteTreeW` walked and destroyed whole host subtrees unhooked.
-fn delete_tree_is_virtualized(root: &str) -> Result<(), String> {
+fn delete_tree_is_isolated(root: &str) -> Result<(), String> {
     let tree = format!("{root}\\Tree");
     let child = format!("{tree}\\Child");
 
@@ -476,7 +476,7 @@ fn enumeration_reflects_the_boundary(root: &str) -> Result<(), String> {
 }
 
 /// The already-covered contract, kept last because it tombstones the whole probe subtree.
-fn delete_key_is_virtualized(root: &str) -> Result<(), String> {
+fn delete_key_is_isolated(root: &str) -> Result<(), String> {
     unsafe {
         let wide = to_wide(root);
         let status = RegDeleteKeyW(HKEY_CURRENT_USER, wide.as_ptr());

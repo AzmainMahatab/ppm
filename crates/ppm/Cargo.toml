@@ -6,11 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
-description = "Lightweight user-mode Windows virtualization engine and multi-architecture portable package manager"
+description = "Carry your Windows apps and their settings in one folder or on a USB drive, without cluttering the PC you use them on"
 readme = "../../README.md"
 keywords = [
     "portable",
-    "virtualization",
+    "portable-apps",
     "windows",
     "detours",
     "package-manager"
@@ -76,11 +76,11 @@ jsonschema = "0.67"
 minisign.workspace = true
 # Tests build their own installer archives.
 sevenz-rust2 = { workspace = true, features = ["compress"] }
-# The e2e harness seeds and inspects the real registry around each virtualized probe run.
+# The e2e harness seeds and inspects the real registry around each isolated probe run.
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Registry"] }
 # A local HTTPS release host for the end-to-end install test.
 httpmock = { version = "0.9", default-features = false, features = ["https"] }
-# Intention: Provide the virtualization probe executable through Cargo's own build graph.
+# Intention: Provide the isolation probe executable through Cargo's own build graph.
 # Why: A bin-artifact dependency makes Cargo compile the probe whenever test targets are built and
 #      export its absolute path (CARGO_BIN_FILE_TEST_PROBE_test-probe); dev-dependencies never enter
 #      release graphs, so shipping purity is structural - no feature flags, no runtime bootstrapping.

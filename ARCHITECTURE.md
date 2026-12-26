@@ -1,12 +1,12 @@
 # Architecture Manual: `ppm` (Portable Package Manager)
 
-Technical specification and architectural design of the `ppm` virtualization suite.
+Technical specification and architectural design of `ppm`.
 
 ---
 
 ## 1. System Overview
 
-`ppm` is a native Windows application runner and package manager. It implements user profile virtualization, system call detours, and multi-architecture package resolution.
+`ppm` is a native Windows application runner and package manager. It keeps what an application writes in the portable root, by detouring the Windows calls that would write to the host, and installs applications for x64 and ARM64.
 
 ```mermaid
 graph TD
@@ -25,7 +25,7 @@ graph TD
     PPM -->|ppm init| PPMDir & X64Dir & ARM64Dir & HomeDir & BatLaunchers
     PPM -->|ppm install <app>| DepResolver["Dependency Resolution -> Installs to Apps/<arch>/<target_dir>"]
     PPM -->|ppm run <app>| HostDetect["Architecture Resolution via GetNativeSystemInfo"]
-    HostDetect -->|Routes to Apps/<arch>/<target_dir>| Virtualize["Creates suspended, injects the engine for its machine, resumes"]
+    HostDetect -->|Routes to Apps/<arch>/<target_dir>| Isolate["Creates suspended, injects the engine for its machine, resumes"]
     PPM -->|ppm link| BatLaunchers
 ```
 
@@ -81,11 +81,11 @@ graph TD
 
 ---
 
-## 3. User-Mode Virtualization Matrix (`redirector.dll`)
+## 3. User-Mode Isolation Matrix (`redirector.dll`)
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                                   VIRTUALIZATION BOUNDARIES                             │
+│                                   ISOLATION BOUNDARIES                                  │
 ├──────────────────────┬───────────────────────────────┬─────────────────────────────────┤
 │ Subsystem            │ Interception Boundary         │ Scope & Target DLL              │
 ├──────────────────────┼───────────────────────────────┼─────────────────────────────────┤
@@ -97,7 +97,7 @@ graph TD
 └──────────────────────┴───────────────────────────────┴─────────────────────────────────┘
 ```
 
-| Target API | Interception Layer | Virtualization Function |
+| Target API | Interception Layer | Effect |
 | :--- | :--- | :--- |
 | **`CreateProcessW`, `CreateProcessA`, `CreateProcessAsUserW`** | `kernelbase.dll` / `kernel32.dll` | Injects the engine into every spawned child via Microsoft Detours. Each entry point reaches `CreateProcessInternal*` on its own, so all three are hooked. The child is created frozen (`CREATE_SUSPENDED`), its mitigation policies queried from the kernel (CIG/ACG), and it is either injected with the engine build for the machine it runs as - through a Detours helper when its bitness differs (ADR-007) - or run uninjected in its own sandbox (hardened); an unverifiable policy, a failed injection or a failed resume all fail the spawn with the real OS error - see ADR-006. |
 | **`CreateProcessWithTokenW`, `CreateProcessWithLogonW`** | `advapi32.dll` | Same admission as above. The secondary-logon service creates the child, but honours `CREATE_SUSPENDED` and returns handles with full access. The caller's environment is passed on, because the service would otherwise give the child the one of the user's own profile. WebView2 starts its browser this way when the application runs as administrator. |
@@ -179,7 +179,7 @@ crates/redirector/src/
 ├── persist.rs                      # Loud-Failure JSON State Persistence (load/persist)
 ├── file_lock.rs                    # Lock Between Processes for Replaceable State Files
 │
-├── registry/                       # Registry Virtualization
+├── registry/                       # Registry Isolation
 │   ├── mod.rs                      # Registry module export & initialization
 │   ├── store.rs                    # In-Memory Hive, Ancestor-Aware Tombstones & Op Model
 │   ├── journal.rs                  # Append-Only Op Journal, Replay & Compaction (.ppm/system/registry.jsonl)
@@ -191,17 +191,17 @@ crates/redirector/src/
 │   ├── native.rs                   # ntdll Detour Hooks
 │   └── hooks.rs                    # Win32 (KernelBase / advapi32) Detour Hooks
 │
-├── process/                        # Process Virtualization
+├── process/                        # Process Isolation
 │   ├── mod.rs                      # Process module export & initialization
 │   ├── hooks.rs                    # CreateProcessW / A / AsUserW / WithTokenW / WithLogonW Detour Hooks
 │   └── held.rs                     # Second check of children the application created suspended
 │
-├── credentials/                    # Credential Store Virtualization
+├── credentials/                    # Credential Store Isolation
 │   ├── mod.rs                      # Credentials module export & initialization
 │   ├── vault.rs                    # Portable Credential Vault, keyed by target+type (.ppm/system/credentials.json)
 │   └── hooks.rs                    # Cred* API Detours
 │
-└── shell/                            # Shell & Profile Virtualization
+└── shell/                            # Shell & Profile Isolation
     ├── mod.rs                        # Shell module export & initialization
     ├── folders.rs                    # SHGetKnownFolderPath, GetUserProfileDirectoryW
     ├── environment.rs                # Environments Windows builds from the user's profile
@@ -303,7 +303,7 @@ crates/test-probe/                  # Isolated probe package (bin-artifact dev-d
     └── identity.rs                 # Taskbar AUMID Contract
 
 crates/ppm/tests/
-├── e2e_virtualization.rs           # Integration test consuming the probe via CARGO_BIN_FILE_* edge
+├── e2e_isolation.rs           # Integration test consuming the probe via CARGO_BIN_FILE_* edge
 ├── e2e_support/host_registry.rs    # Seeds a real HKCU tree per run; asserts it is left unchanged
 ├── init_semantics.rs               # `ppm init` idempotency and engine deployment
 ├── package_extraction.rs           # Extractor fixtures (zip, 7z/LZMA2, CAB, MSI embedded/external)

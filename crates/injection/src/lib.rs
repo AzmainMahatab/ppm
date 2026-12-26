@@ -1,4 +1,4 @@
-//! Injecting the virtualization engine into a process that has just been created suspended.
+//! Injecting the isolation engine into a process that has just been created suspended.
 //!
 //! Both `ppm run` (the root launch) and the engine's own `CreateProcess*` hooks (every child)
 //! inject the same way: create the process frozen, ask the kernel which machine it runs as,
@@ -156,7 +156,7 @@ fn detours_failure(dll: PathBuf) -> InjectError {
 /// # Why Detours' own success is not enough
 /// For a process of the other bitness, Detours reports the exit code of its `rundll32` helper,
 /// and `rundll32` exits 0 even when it cannot load the DLL at all - so a failed helper resumed
-/// the child with no engine, outside virtualization. The restore payload is the last thing
+/// the child with no engine, outside isolation. The restore payload is the last thing
 /// Detours writes into the target once the import table is patched, and it is in place before
 /// the process runs. The caller must have the child's bitness: a 32-bit process cannot read a
 /// 64-bit child's memory above 4 GiB, where the payload normally lies.

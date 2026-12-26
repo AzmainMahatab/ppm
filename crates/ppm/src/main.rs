@@ -1,4 +1,4 @@
-//! ppm — Portable Package Manager & Virtualization Runner (CLI entry point).
+//! ppm — the portable package manager's command line.
 //!
 //! Command implementations live in `cli/commands/`, the console's progress bars in
 //! `cli/progress.rs` and its log sinks in `cli/logging.rs`. Everything a command does beyond

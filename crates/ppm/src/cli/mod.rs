@@ -13,7 +13,7 @@ use ppm::core::arch::ArchTarget;
 // the crate version the way the previous hard-coded literal did.
 #[command(
     name = "ppm",
-    about = "Portable Package Manager & Virtualization Runner",
+    about = "Carry your Windows apps and their settings in one folder or on a USB drive, without cluttering the PC you use them on",
     version
 )]
 pub(crate) struct Cli {
@@ -47,7 +47,7 @@ pub(crate) enum Commands {
     /// Initialize the portable environment and scaffold directories
     Init,
 
-    /// Launch an application with virtualization and taskbar badging
+    /// Launch an application, keeping its settings and data in this folder
     #[command(disable_help_flag = true)]
     Run {
         /// Application identifier from apps.json or raw executable path

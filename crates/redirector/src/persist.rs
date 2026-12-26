@@ -4,7 +4,7 @@
 //! These files are the durable state of two isolation boundaries: a serialization or
 //! write failure that silently skipped persistence would leave the in-memory view and
 //! the on-disk hive diverging without a trace, and a corrupt file silently wiping all
-//! virtual state on load is indistinguishable from a fresh sandbox. A corrupt file is
+//! virtual state on load is indistinguishable from a fresh root. A corrupt file is
 //! therefore logged; a file that cannot be read or written is an error of the call.
 
 use serde::Serialize;

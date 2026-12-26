@@ -1,9 +1,9 @@
 //! ANSI and legacy registry writes must land in the copy-on-write overlay, as their wide
 //! counterparts do.
 //!
-//! # How a host escape is detected from inside the sandbox
+//! # How a host escape is detected from inside the isolation
 //! The probe cannot read the real registry, so it reads the overlay journal
-//! (`$PPM_ROOT\.ppm\system\registry.jsonl`), which records every virtualized write and mask in
+//! (`$PPM_ROOT\.ppm\system\registry.jsonl`), which records every isolated write and mask in
 //! plain text. A write with no journal record, yet visible through the hooked wide read, lives
 //! in the host registry: unshadowed values fall through to it.
 //!

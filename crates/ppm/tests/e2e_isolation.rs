@@ -10,7 +10,7 @@ const SINGLE_PROBE_MANIFEST: &str = r#"{
         "$schema": "./apps.schema.json",
         "apps": {
             "test-probe": {
-                "name": "Virtualization Test Probe",
+                "name": "Isolation Test Probe",
                 "target_dir": "TestProbe",
                 "executable": "test-probe.exe",
                 "version_check": {
@@ -28,7 +28,7 @@ const SINGLE_PROBE_MANIFEST: &str = r#"{
                 }
             },
             "test-probe-x86": {
-                "name": "Virtualization Test Probe (x86)",
+                "name": "Isolation Test Probe (x86)",
                 "target_dir": "TestProbe",
                 "executable": "test-probe-x86.exe",
                 "version_check": {
@@ -161,7 +161,7 @@ impl TestEnvironment {
 
 #[test]
 #[cfg(windows)]
-fn test_e2e_virtualization_with_probe() {
+fn test_e2e_isolation_with_probe() {
     let env = TestEnvironment::new();
     env.deploy_probe_pair();
     let apps_json = SINGLE_PROBE_MANIFEST;
@@ -381,7 +381,7 @@ fn test_e2e_cross_directory_invocation() {
 
 /// The root launch obeys the same fail-fast injection contract as a spawned child (ADR-006):
 /// without the engine deployed, `ppm run` must refuse rather than start the application
-/// unvirtualized, where it would write to the real registry and the real user profile while
+/// unisolated, where it would write to the real registry and the real user profile while
 /// reporting success.
 #[test]
 #[cfg(windows)]
@@ -408,7 +408,7 @@ fn test_e2e_run_refuses_to_launch_without_the_engine() {
 
     assert!(
         !output.status.success(),
-        "ppm run must fail when the engine is absent instead of launching unvirtualized"
+        "ppm run must fail when the engine is absent instead of launching unisolated"
     );
 
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -417,7 +417,7 @@ fn test_e2e_run_refuses_to_launch_without_the_engine() {
         "the refusal must name the missing engine. Stderr: {stderr}"
     );
     assert!(
-        !String::from_utf8_lossy(&output.stdout).contains("PPM Virtualization Test Probe"),
+        !String::from_utf8_lossy(&output.stdout).contains("PPM Isolation Test Probe"),
         "the probe must not have started at all"
     );
     assert!(
@@ -427,12 +427,12 @@ fn test_e2e_run_refuses_to_launch_without_the_engine() {
 }
 
 /// Regression: the engine came in one build, for ppm's own machine, so a 32-bit application
-/// could not be launched virtualized at all. The x86 probe runs every boundary suite inside a
+/// could not be launched isolated at all. The x86 probe runs every boundary suite inside a
 /// 32-bit process; its injection suite also spawns the 64-bit probe, which exercises the
 /// 32-to-64-bit helper route.
 #[test]
 #[cfg(windows)]
-fn test_e2e_x86_application_runs_virtualized() {
+fn test_e2e_x86_application_runs_isolated() {
     let env = TestEnvironment::new();
     env.deploy_probe_pair();
     env.write_manifest(SINGLE_PROBE_MANIFEST);
@@ -457,7 +457,7 @@ fn test_e2e_x86_application_runs_virtualized() {
 /// engine falls back to the 8.3 short path.
 #[test]
 #[cfg(windows)]
-fn test_e2e_root_with_a_non_ascii_path_runs_virtualized() {
+fn test_e2e_root_with_a_non_ascii_path_runs_isolated() {
     let env = TestEnvironment::with_root_name("Portable Café");
     env.deploy_probe_pair();
     env.write_manifest(SINGLE_PROBE_MANIFEST);
@@ -468,7 +468,7 @@ fn test_e2e_root_with_a_non_ascii_path_runs_virtualized() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),
-        "a root under 'Portable Café' must launch virtualized. Stdout: {stdout}\nStderr: {stderr}"
+        "a root under 'Portable Café' must launch isolated. Stdout: {stdout}\nStderr: {stderr}"
     );
     assert!(
         stdout.contains("ALL 5 BOUNDARY SUITES PASSED"),
@@ -483,7 +483,7 @@ fn test_e2e_root_with_a_non_ascii_path_runs_virtualized() {
 /// x86 engine.
 #[test]
 #[cfg(all(windows, target_arch = "aarch64"))]
-fn test_e2e_emulated_x64_application_runs_virtualized_on_arm64() {
+fn test_e2e_emulated_x64_application_runs_isolated_on_arm64() {
     let env = TestEnvironment::new();
     env.deploy_emulated_x64_probe_pair();
     env.write_manifest(SINGLE_PROBE_MANIFEST);
@@ -503,11 +503,11 @@ fn test_e2e_emulated_x64_application_runs_virtualized_on_arm64() {
 }
 
 /// Regression: when the x86 engine could not load, Detours' `rundll32` helper still exited 0, so
-/// a 64-bit application's x86 child was resumed with no engine and ran outside virtualization.
+/// a 64-bit application's x86 child was resumed with no engine and ran outside isolation.
 /// The x86 engine is replaced here by the native build, which the x86 helper cannot load.
 #[test]
 #[cfg(windows)]
-fn test_e2e_a_child_the_engine_cannot_reach_is_refused_rather_than_run_unvirtualized() {
+fn test_e2e_a_child_the_engine_cannot_reach_is_refused_rather_than_run_unisolated() {
     assert_unloadable_engine_refuses_the_child("test-probe", "redirector32.dll", "redirector64.dll");
 }
 

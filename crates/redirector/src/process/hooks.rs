@@ -104,7 +104,7 @@ enum InjectionDecision {
     /// Policy verified clean: the child accepts an injected engine.
     Permitted,
     /// Code Integrity Guard or Arbitrary Code Guard active: the kernel forbids our DLL
-    /// or thunks. The child runs unvirtualized by documented design - its own sandbox
+    /// or thunks. The child runs unisolated by documented design - its own sandbox
     /// is its isolation.
     ForbiddenByPolicy,
     /// The policy query itself failed: the child's injectability is unknowable, so the
@@ -126,7 +126,7 @@ enum InjectionDecision {
 /// with zero app knowledge in the engine.
 ///
 /// A failed query means the child's injectability is unknowable: the spawn is refused
-/// with the real OS error rather than silently running a child outside the sandbox
+/// with the real OS error rather than silently running a child outside the isolation
 /// (fail-fast, per the injection contract - see ADR-006).
 ///
 /// # Safety
@@ -275,7 +275,7 @@ unsafe fn admit_frozen_child(api: &str, proc_info: LpprocessInformation, caller_
                 }
                 Err(error) => {
                     // Fail-fast (ADR-006): a child the engine cannot inject is refused with the
-                    // cause, never started outside the sandbox.
+                    // cause, never started outside the isolation.
                     tracing::error!("{api} [Injection Failed]: {error}; spawn refused");
                     unsafe {
                         discard_frozen_child(proc_info);
@@ -286,7 +286,7 @@ unsafe fn admit_frozen_child(api: &str, proc_info: LpprocessInformation, caller_
             }
         }
         InjectionDecision::ForbiddenByPolicy => {
-            // Documented contract: a child the kernel forbids us to inject runs unvirtualized
+            // Documented contract: a child the kernel forbids us to inject runs unisolated
             // in its own sandbox, which is its isolation.
             tracing::info!(
                 "{api} [Hardened Child]: mitigation policy forbids injection; the child runs in its own sandbox"
@@ -294,7 +294,7 @@ unsafe fn admit_frozen_child(api: &str, proc_info: LpprocessInformation, caller_
         }
         InjectionDecision::Unknown(err) => {
             tracing::error!(
-                "{api} [Policy Query Failed]: GetProcessMitigationPolicy failed ({err}); spawn refused rather than running a child outside the sandbox"
+                "{api} [Policy Query Failed]: GetProcessMitigationPolicy failed ({err}); spawn refused rather than running a child outside the isolation"
             );
             unsafe {
                 discard_frozen_child(proc_info);
@@ -384,7 +384,7 @@ unsafe extern "system" fn hook_create_process_a(
 }
 
 /// `CreateProcessAsUserW` reaches `CreateProcessInternalW` directly, so it too spawned
-/// unvirtualized children while unhooked.
+/// unisolated children while unhooked.
 unsafe extern "system" fn hook_create_process_as_user_w(
     token: HANDLE,
     app_name: *const u16,
@@ -559,7 +559,7 @@ pub fn init_hooks() {
         // Intention: One row per process-creation entry point the engine intercepts.
         // Why: `CreateProcessA` and `CreateProcessAsUserW` do not route through
         //      `CreateProcessW` - each reaches CreateProcessInternal* on its own - so hooking
-        //      only the wide form left two silent paths to an unvirtualized child. A table
+        //      only the wide form left two silent paths to an unisolated child. A table
         //      makes the covered surface reviewable instead of implied.
         //
         //      Still outside this surface, by documented limitation rather than oversight:

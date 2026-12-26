@@ -1,4 +1,4 @@
-//! Win32 virtualization verification probe.
+//! Win32 isolation verification probe.
 //!
 //! Each module in `suites/` verifies one isolation boundary contract live, under
 //! full redirector injection. Exit codes 1-5 identify the failing suite.
@@ -13,7 +13,7 @@ fn main() {
 
     if args.iter().any(|a| a == "--child") {
         println!("[CHILD] Running inside spawned child process!");
-        // Verify child also has virtualized environment
+        // Verify child also has isolated environment
         if let Err(e) = suites::shell::run() {
             eprintln!("[CHILD ERROR] {e}");
             std::process::exit(1);
@@ -31,7 +31,7 @@ fn main() {
         std::process::exit(0);
     }
 
-    println!("=== PPM Virtualization Test Probe ===");
+    println!("=== PPM Isolation Test Probe ===");
     if let Err(e) = suites::registry::run() {
         eprintln!("[FAIL] {e}");
         std::process::exit(1);

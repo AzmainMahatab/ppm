@@ -30,7 +30,7 @@ pub enum KeyScope {
     Tracked { path: String, synthetic: bool },
     /// The engine never saw this handle open, and Windows names no machine or user key for it:
     /// a performance-data handle, or a hive file the application loaded for itself. No operation
-    /// on it can be virtualized.
+    /// on it can be isolated.
     Untracked,
 }
 

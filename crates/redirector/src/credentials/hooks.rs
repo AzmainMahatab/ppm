@@ -351,7 +351,7 @@ fn refuse_unsaved(api: &str, error: &std::io::Error) -> BOOL {
 ///
 /// # Why no host fallthrough
 /// `CredRead*` lets OS network-handshake credential types fall through to the host because a
-/// read is non-destructive. A delete is not: forwarding one let a virtualized application erase
+/// read is non-destructive. A delete is not: forwarding one let an isolated application erase
 /// the real user's saved domain, proxy or certificate credentials. A target the vault does not
 /// hold therefore reports absent instead of reaching the host.
 fn vault_delete(api: &str, target: &str, cred_type: u32) -> BOOL {
@@ -374,7 +374,7 @@ fn vault_delete(api: &str, target: &str, cred_type: u32) -> BOOL {
 ///
 /// # Why this needs a hook
 /// Unhooked, `CredEnumerate*` returned the *real user's* credential list - target names, user
-/// names and blobs - straight into the virtualized application. That is the leak the clean-room
+/// names and blobs - straight into the isolated application. That is the leak the clean-room
 /// read policy exists to prevent, arriving through the one Cred API that was still forwarding.
 ///
 /// # Safety

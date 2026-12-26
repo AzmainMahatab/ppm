@@ -2,11 +2,15 @@
 
 [![Language: Rust](https://img.shields.io/badge/Language-Rust_2024-orange.svg)](https://www.rust-lang.org/)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows_x64%20%7C%20arm64-blue.svg)](https://microsoft.com)
-[![Virtualization: Win32 CoW](https://img.shields.io/badge/Virtualization-Win32%20Registry%20CoW-green.svg)](#)
-[![Isolation: Pre--ALPC Vault](https://img.shields.io/badge/Isolation-Pre--ALPC%20Vault-teal.svg)](#)
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL_2.0-brightgreen.svg)](LICENSE)
 
-A lightweight portable application runner, virtualization engine, and multi-architecture package manager for Windows, with a window for everyday use and a command line for everything.
+Carry your Windows applications and their settings in one folder or on a USB drive, and use them on
+any x64 or ARM64 PC without cluttering it. `ppm` installs, updates, opens and removes them, from a
+window for everyday use or from the command line.
+
+`ppm` keeps each application's settings, saved sign-ins and profile in that folder instead of on the
+PC. That is all its isolation is for: it is not a sandbox, and does not protect a PC from malicious
+software.
 
 ## Features
 
@@ -14,7 +18,7 @@ A lightweight portable application runner, virtualization engine, and multi-arch
   in light and dark.
 * **A catalog that stays current** — new and corrected applications arrive by themselves, in a
   signed list; `ppm` itself need not be downloaded again.
-* **User-Mode Virtualization** — five isolation boundaries enforced via Microsoft Detours:
+* **Nothing left behind** — five isolation boundaries, enforced with Microsoft Detours:
   Copy-on-Write registry, isolated credential vault, shell known-folder redirection,
   child-process re-injection, and root-scoped process identity (`AppUserModelID` +
   Portable Mode overlay badge).
@@ -147,7 +151,7 @@ gh attestation verify ppm-v0.1.0-windows-x64.zip --repo AzmainMahatab/ppm
 | `ppm.exe check [--arch <x64\|arm64\|all>]` | Downloads the current catalog, then queries remote release endpoints for the latest versions. |
 | `ppm.exe install <app\|all> [--arch <x64\|arm64\|all>] [--force]` | Downloads and installs applications, resolving dependency DAGs. An application already at the latest release is left alone; `--force` reinstalls it regardless. |
 | `ppm.exe update <app\|--all> [--arch <x64\|arm64\|all>]` | Upgrades already-installed applications to the latest upstream release - one named app, or every installed app with `--all`. Never installs anything new; a named app that is not installed is an error pointing at `install`. |
-| `ppm.exe run <app> [args...]` | Auto-detects host architecture and launches app with lowest-boundary virtualization. |
+| `ppm.exe run <app> [args...]` | Auto-detects host architecture and launches the app with its settings and data kept in this folder. |
 | `ppm.exe list [--arch <x64\|arm64\|all>]` | Lists all configured apps and dynamic presence status across architectures. |
 | `ppm.exe uninstall <app> [--arch <x64\|arm64\|all>]` | Removes an installed application (all architectures by default), refusing while an installed application depends on it; removes its launcher once no copy remains. |
 | `ppm.exe clean` | Empties `.ppm/cache` and removes the staging/retired folders an interrupted install leaves beside an application. |
@@ -178,7 +182,7 @@ git submodule update --init
 # Compile entire workspace
 cargo build --release
 
-# Run full unit and live E2E virtualization test suite
+# Run full unit and live E2E isolation test suite
 cargo test --workspace
 ```
 

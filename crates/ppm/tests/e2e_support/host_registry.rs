@@ -282,12 +282,12 @@ impl SeededProbeRoot {
     }
 
     /// Asserts the real tree under the root is exactly what was seeded: no key or value deleted
-    /// or changed, and nothing the virtualized probe created or wrote.
+    /// or changed, and nothing the isolated probe created or wrote.
     pub fn assert_untouched(&self) {
         assert_eq!(
             snapshot(&self.path),
             seeded_tree(),
-            "the real registry under HKCU\\{} changed during a virtualized run",
+            "the real registry under HKCU\\{} changed during an isolated run",
             self.path
         );
     }

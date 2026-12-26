@@ -97,7 +97,7 @@ pub enum ValueResolution {
     /// The overlay claims this value but its stored bytes are unreadable.
     ///
     /// # Why this is not `PassThrough`
-    /// Falling through to the host on a corrupt overlay entry would answer a virtualized
+    /// Falling through to the host on a corrupt overlay entry would answer an isolated
     /// read with the real user's data - a silent boundary breach. The value reads as absent
     /// instead, and the corruption is logged where it was detected.
     Corrupt,
@@ -998,7 +998,7 @@ mod tests {
     }
 
     /// Regression: unreadable stored bytes used to fall through to the host registry,
-    /// answering a virtualized read with the real user's data.
+    /// answering an isolated read with the real user's data.
     #[test]
     fn unreadable_stored_bytes_read_as_absent_instead_of_falling_through() {
         let temp_dir = tempfile::tempdir().expect("tempdir");

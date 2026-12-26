@@ -1,12 +1,12 @@
 //! Child-process injection boundary verification: a spawned child must be re-injected
-//! by the redirector and observe the same virtualized environment.
+//! by the redirector and observe the same isolated environment.
 //!
 //! # Why every entry point is exercised, not just the wide one
 //! `CreateProcessA` and `CreateProcessAsUserW` are separate implementations that reach
 //! `CreateProcessInternal*` without passing through `CreateProcessW`, so hooking the wide form
-//! alone left two silent routes to a completely unvirtualized child. Each route therefore gets
+//! alone left two silent routes to a completely unisolated child. Each route therefore gets
 //! its own live spawn here: the child runs `--child`, which verifies the redirected profile and
-//! exits non-zero if it is not virtualized, so a missed hook fails this suite.
+//! exits non-zero if it is not isolated, so a missed hook fails this suite.
 
 use std::env;
 use std::ptr;
@@ -53,7 +53,7 @@ pub(crate) fn run() -> Result<(), String> {
     // Regression: the engine injected its own build into every child, so a child of the other
     // bitness - a 32-bit helper of a 64-bit application, or the reverse - could not load it and
     // the spawn was refused. The harness deploys this probe built for the other bitness and
-    // names it here; it must come up virtualized like any other child.
+    // names it here; it must come up isolated like any other child.
     let peer = env::var("PPM_TEST_PEER_PROBE")
         .map_err(|e| format!("PPM_TEST_PEER_PROBE missing from launch environment: {e}"))?;
     spawn_via_create_process_w(&format!("\"{peer}\" --child"))
@@ -84,7 +84,7 @@ fn child_command_line() -> Result<String, String> {
     Ok(format!("\"{}\" --child", current_exe.display()))
 }
 
-/// Waits for a spawned child and asserts it verified the virtualized environment.
+/// Waits for a spawned child and asserts it verified the isolated environment.
 ///
 /// A non-zero exit means the child ran without the redirector: `--child` re-runs the
 /// shell-paths suite, which can only pass under injection.
@@ -92,7 +92,7 @@ fn child_command_line() -> Result<String, String> {
 /// # Safety
 /// `pi` must be a filled `PROCESS_INFORMATION` from a successful create whose handles are
 /// still owned here.
-unsafe fn assert_child_was_virtualized(api: &str, pi: &PROCESS_INFORMATION) -> Result<(), String> {
+unsafe fn assert_child_was_isolated(api: &str, pi: &PROCESS_INFORMATION) -> Result<(), String> {
     unsafe {
         WaitForSingleObject(pi.hProcess, INFINITE);
 
@@ -107,7 +107,7 @@ unsafe fn assert_child_was_virtualized(api: &str, pi: &PROCESS_INFORMATION) -> R
         }
         if exit_code != 0 {
             return Err(format!(
-                "the child spawned through {api} exited with code {exit_code}: it did not observe the virtualized environment, so {api} spawned it without the redirector"
+                "the child spawned through {api} exited with code {exit_code}: it did not observe the isolated environment, so {api} spawned it without the redirector"
             ));
         }
         Ok(())
@@ -138,7 +138,7 @@ fn spawn_via_create_process_w(command: &str) -> Result<(), String> {
             return Err("CreateProcessW failed to spawn child test probe".to_string());
         }
 
-        assert_child_was_virtualized("CreateProcessW", &pi)
+        assert_child_was_isolated("CreateProcessW", &pi)
     }
 }
 
@@ -171,7 +171,7 @@ fn spawn_via_create_process_a(command: &str) -> Result<(), String> {
             return Err("CreateProcessA failed to spawn child test probe".to_string());
         }
 
-        assert_child_was_virtualized("CreateProcessA", &pi)
+        assert_child_was_isolated("CreateProcessA", &pi)
     }
 }
 
@@ -210,7 +210,7 @@ fn spawn_via_create_process_as_user_w(command: &str) -> Result<(), String> {
             ));
         }
 
-        assert_child_was_virtualized("CreateProcessAsUserW", &pi)
+        assert_child_was_isolated("CreateProcessAsUserW", &pi)
     }
 }
 
@@ -246,7 +246,7 @@ fn spawn_via_create_process_with_logon_w(command: &str) -> Result<(), String> {
                 "CreateProcessWithLogonW failed to spawn child test probe ({error})"
             ));
         }
-        assert_child_was_virtualized("CreateProcessWithLogonW", &child)
+        assert_child_was_isolated("CreateProcessWithLogonW", &child)
     }
 }
 
@@ -306,6 +306,6 @@ fn spawn_via_create_process_with_token_w(command: &str) -> Result<(), String> {
                 "CreateProcessWithTokenW failed to spawn child test probe ({error})"
             ));
         }
-        assert_child_was_virtualized("CreateProcessWithTokenW", &child)
+        assert_child_was_isolated("CreateProcessWithTokenW", &child)
     }
 }

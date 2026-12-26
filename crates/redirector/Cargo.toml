@@ -5,9 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Lowest-boundary Win32/NT native system call detours and Copy-on-Write virtualization library"
+description = "Lowest-boundary Win32/NT native detours that keep an application's registry, credentials and profile in the portable root"
 keywords = [
-    "virtualization",
+    "portable-apps",
     "detours",
     "ntdll",
     "copy-on-write",

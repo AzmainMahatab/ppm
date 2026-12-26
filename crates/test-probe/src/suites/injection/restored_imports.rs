@@ -12,7 +12,7 @@ use windows_sys::Win32::System::Threading::{
     CREATE_SUSPENDED, CreateProcessW, PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, TerminateProcess,
 };
 
-use super::assert_child_was_virtualized;
+use super::assert_child_was_isolated;
 use crate::support::to_wide;
 
 /// The address and size of an import table, as the image headers hold them.
@@ -54,7 +54,7 @@ pub(super) fn run(command: &str) -> Result<(), String> {
                 "resuming the child with a restored import table: {error}"
             ));
         }
-        assert_child_was_virtualized("CreateProcessW with a restored import table", &child)
+        assert_child_was_isolated("CreateProcessW with a restored import table", &child)
     }
 }
 

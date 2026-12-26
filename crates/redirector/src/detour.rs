@@ -121,14 +121,14 @@ fn has_thread_storage() -> bool {
 /// guard each re-entry would re-apply the redirect instead of reaching the original
 /// implementation. Each hook module owns one thread-local flag; while the flag is set
 /// on the current thread, nested entry yields `None` and the caller must forward to
-/// the trampoline - the documented unvirtualized fallback.
+/// the trampoline - the documented unisolated fallback.
 ///
 /// # Why `try_with` and a silent forward
 /// A thread without storage is one of the loader's own, whose calls are not the application's.
 /// Otherwise thread-local access can fail only after thread destruction has begun, when the flag
 /// storage no longer exists. That path is unreachable while redirect logic is live, so
 /// forwarding cannot mask a live-path bug; panicking would instead unwind across an
-/// `extern "system"` frame and abort the virtualized host application during teardown.
+/// `extern "system"` frame and abort the isolated host application during teardown.
 pub(crate) struct ReenterGuard {
     key: &'static LocalKey<Cell<bool>>,
 }

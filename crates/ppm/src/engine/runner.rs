@@ -132,7 +132,7 @@ pub fn start_app(
 
     // Env precedence (highest wins):
     //   1. Portable core vars (the profile's, PPM_ROOT, PPM_APP_NAME) - these *are* the
-    //      isolation boundary; a manifest redefinition would silently break virtualization,
+    //      isolation boundary; a manifest redefinition would silently break isolation,
     //      so they shield against all config.
     //   2. The launching app's `env` - specific beats general.
     //   3. `global_env` from every manifest entry - injected on any launch so an engine
@@ -153,7 +153,7 @@ pub fn start_app(
     overrides.extend(profile.variables().map(|(name, value)| (name.to_string(), value)));
     overrides.extend([
         ("PPM_ROOT".to_string(), root.to_string_lossy().into_owned()),
-        // Intention: Identify the virtualized app to the redirector so the child's process
+        // Intention: Identify the isolated app to the redirector so the child's process
         // identity (AUMID) is derived dynamically - see redirector shell::init_hooks.
         ("PPM_APP_NAME".to_string(), app_name_or_path.to_string()),
     ]);
@@ -179,7 +179,7 @@ pub fn start_app(
         &child_environment,
         style,
     )
-    .with_context(|| format!("Refusing to launch '{app_name_or_path}' unvirtualized"))
+    .with_context(|| format!("Refusing to launch '{app_name_or_path}' without isolation"))
 }
 
 struct ResolvedApp {
@@ -349,7 +349,7 @@ impl StartedApp {
 /// Which engine build an application needs depends on the machine it runs as - an x86 tool, or
 /// an x64 application emulated on an ARM64 host - and only the created process can say which.
 /// Nothing of the application runs before the engine is in place, and a process that cannot be
-/// injected is terminated before its first instruction: an unvirtualized launch would write to
+/// injected is terminated before its first instruction: an unisolated launch would write to
 /// the real registry and profile while `ppm run` reported success (ADR-006).
 fn launch_injected(
     exe_path: &Path,
