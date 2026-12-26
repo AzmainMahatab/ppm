@@ -1,0 +1,24 @@
+name: Probe
+on:
+  push:
+    branches: ["probe/newapps"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  question:
+    name: question-${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'x64' && 'windows-latest' || 'windows-11-arm' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: recursive }
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p ppm -p test-probe
+      - shell: pwsh
+        run: ./tools/probes/administrator_question.ps1 -Ppm target/debug/ppm.exe -Fixtures target/debug
