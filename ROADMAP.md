@@ -2,13 +2,13 @@
 
 ## Goals
 
-- **Purpose**: carry ordinary Windows applications, with their settings, credentials and profile, in
-  one folder or on a USB drive, and use them on any x64 or ARM64 PC. `ppm.exe`, or its window
-  `ppm-desktop.exe`, installs, updates, runs and removes them.
-- **The host stays clean**: isolation keeps an application's data with the application and off the
-  PC; it does not protect the PC from the application. Registry writes, credentials and profile data
-  stay in the portable root. If a process cannot be isolated, its launch fails with the real error;
-  the only exception is a child whose own security policy forbids injection.
+- **Purpose**: carry ordinary Windows applications and their state (settings, credentials, and
+  profile) in one folder or on a USB drive, and use them on any x64 or ARM64 PC. `ppm.exe` and
+  its desktop app `ppm-desktop.exe` install, update, run, and remove them.
+- **The host stays clean**: isolation is strictly for portability and zero host pollution —
+  keeping an application's registry writes, credentials, and profile in the portable root, not
+  defending the PC from untrusted software. If a process cannot be isolated, its launch fails with
+  the real error; the only exception is a child whose own security policy forbids injection.
 - **Self-contained and relocatable**: everything lives under `.ppm/`, `Apps/` and `Home/`, and
   keeps working when the drive letter, path or PC changes.
 - **Trustworthy installs**: downloads use HTTPS, archives cannot write outside their folder, a
@@ -19,8 +19,8 @@
 - **Proven scope**: an isolation boundary ships only when a real application needs it and the live
   probe verifies it on real Windows.
 - **Non-goals**:
-  - virtualization: no virtual machine, container or emulated Windows
-  - a security sandbox for untrusted or malicious software
+  - virtualization (VMs, containers, or OS emulation)
+  - security sandboxing against untrusted or malicious software
   - encrypting stored credentials: whoever holds the drive holds its secrets
   - kernel drivers
   - platforms other than Windows
@@ -117,7 +117,7 @@
 
 - [x] S1 Badge monitor polls every 500 ms — windows are badged from window events, without a timer. [details](docs/roadmap/S1.md#s1-badge-monitor-polls-every-500-ms)
 - [x] S2 Key creation reaches the host registry — creating a key leaves the host registry unchanged. [details](docs/roadmap/S2.md#s2-key-creation-reaches-the-host-registry)
-- [x] S3 Cross-bitness injection trusts the helper's exit code — a child the engine did not reach is refused instead of run unvirtualized. [details](docs/roadmap/S3.md#s3-cross-bitness-injection-trusts-the-helpers-exit-code)
+- [x] S3 Cross-bitness injection trusts the helper's exit code — a child the engine did not reach is refused instead of run unisolated. [details](docs/roadmap/S3.md#s3-cross-bitness-injection-trusts-the-helpers-exit-code)
 - [x] S4 Metadata responses skip the HTTP status check — an error status from a release endpoint is reported as that status. [details](docs/roadmap/S4.md#s4-metadata-responses-skip-the-http-status-check)
 - [x] S5 A 32-bit injector cannot verify a 64-bit child's injection — a 32-bit application's 64-bit child is refused when its engine cannot load. [details](docs/roadmap/S5.md#s5-a-32-bit-injector-cannot-verify-a-64-bit-childs-injection)
 - [x] S6 Released binaries reported a stale version — `ppm --version` matches the release tag. [details](docs/roadmap/S6.md#s6-released-binaries-reported-a-stale-version)

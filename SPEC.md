@@ -142,7 +142,7 @@ The host's `OneDrive*` variables are dropped: they name the host user's cloud fo
 .ppm/apps.json          the user's own applications
 .ppm/catalog.json       the catalog as last downloaded (2.2)
 .ppm/apps.schema.json   generated schema
-.ppm/system/            registry.jsonl (op journal), credentials.json (virtual hives), *.lock (their locks)
+.ppm/system/            registry.jsonl (op journal), credentials.json (portable overlays), *.lock (their locks)
 .ppm/lib/<machine>/     redirector64.dll + redirector32.dll per 64-bit machine (deployed by init; ADR-007)
 .ppm/cache/             download staging
 .ppm/logs/              ppm.<date>.log, redirector.<date>.log (daily, 7 kept; filter: PPM_LOG, default info)

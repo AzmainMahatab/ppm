@@ -13,7 +13,7 @@ use ppm::core::arch::ArchTarget;
 // the crate version the way the previous hard-coded literal did.
 #[command(
     name = "ppm",
-    about = "Carry your Windows apps and their settings in one folder or on a USB drive, without cluttering the PC you use them on",
+    about = "Portable Windows package manager and runner — keeps apps and their state in one folder, off the host PC",
     version
 )]
 pub(crate) struct Cli {
@@ -47,7 +47,7 @@ pub(crate) enum Commands {
     /// Initialize the portable environment and scaffold directories
     Init,
 
-    /// Launch an application, keeping its settings and data in this folder
+    /// Launch an application, keeping its state in this folder
     #[command(disable_help_flag = true)]
     Run {
         /// Application identifier from apps.json or raw executable path

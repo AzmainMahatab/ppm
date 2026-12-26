@@ -1,7 +1,7 @@
 # Repository Configuration & Topic Tags
 repository:
   name: ppm
-  description: "Carry your Windows apps and their settings in one folder or on a USB drive, without cluttering the PC you use them on"
+  description: "Portable Windows package manager and runner: carry apps and their state in one folder or USB drive, leaving the host PC clean"
   homepage: ""
   topics:
     - windows

@@ -89,7 +89,7 @@ core portable variables shielded from redefinition - see [SPEC.md](SPEC.md) sect
 
 ## Deterministic Portable Layout
 
-`.ppm/` (runtime: application lists, schema, virtual hives, engine DLL, cache, logs), `Apps/`
+`.ppm/` (runtime: application lists, schema, portable overlays, engine DLL, cache, logs), `Apps/`
 (binaries), `Home/` (user profile) — fully self-contained and relocatable.
 
 ## Verification

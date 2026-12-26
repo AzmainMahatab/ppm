@@ -4,17 +4,18 @@
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows_x64%20%7C%20arm64-blue.svg)](https://microsoft.com)
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL_2.0-brightgreen.svg)](LICENSE)
 
-Carry your Windows applications and their settings in one folder or on a USB drive, and use them on
-any x64 or ARM64 PC without cluttering it. `ppm` installs, updates, opens and removes them, from a
-window for everyday use or from the command line.
+Portable Windows package manager and app runner: carry your applications and their state
+(settings, sign-ins, and profile data) in one folder or on a USB drive and use them on any x64 or
+ARM64 PC without leaving anything behind. Manage and launch them from the desktop app
+(`ppm-desktop.exe`) or the CLI (`ppm.exe`).
 
-`ppm` keeps each application's settings, saved sign-ins and profile in that folder instead of on the
-PC. That is all its isolation is for: it is not a sandbox, and does not protect a PC from malicious
-software.
+`ppm` isolates apps strictly for portability — keeping registry writes, credentials, and profile
+data in your portable folder instead of polluting the host PC. It is not a security sandbox and
+does not protect the host from untrusted software.
 
 ## Features
 
-* **A window** — your applications as icons to open, a catalog to add from, updates and removal,
+* **Desktop app** — your applications as icons to open, a catalog to add from, updates and removal,
   in light and dark.
 * **A catalog that stays current** — new and corrected applications arrive by themselves, in a
   signed list; `ppm` itself need not be downloaded again.
@@ -37,7 +38,7 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
 ```
 <USB_ROOT>/
 ├── ppm.exe                             # Master CLI & Runner
-├── ppm-desktop.exe                     # The window
+├── ppm-desktop.exe                     # Desktop app
 ├── antigravity.bat                     # Application Launchers
 ├── antigravity-manager.bat
 │
@@ -46,8 +47,8 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
 │   ├── apps.json                       # Your own applications
 │   ├── apps.schema.json                # Generated JSON Schema
 │   │
-│   ├── system/                         # Virtual overlays
-│   │   ├── registry.jsonl              # Virtual registry hive (append-only journal)
+│   ├── system/                         # Portable overlays
+│   │   ├── registry.jsonl              # Copy-on-Write registry overlay (append-only journal)
 │   │   └── credentials.json            # Portable credential store (plaintext at rest)
 │   │
 │   ├── lib/                            # Engine builds, one folder per 64-bit machine
@@ -151,7 +152,7 @@ gh attestation verify ppm-v0.1.0-windows-x64.zip --repo AzmainMahatab/ppm
 | `ppm.exe check [--arch <x64\|arm64\|all>]` | Downloads the current catalog, then queries remote release endpoints for the latest versions. |
 | `ppm.exe install <app\|all> [--arch <x64\|arm64\|all>] [--force]` | Downloads and installs applications, resolving dependency DAGs. An application already at the latest release is left alone; `--force` reinstalls it regardless. |
 | `ppm.exe update <app\|--all> [--arch <x64\|arm64\|all>]` | Upgrades already-installed applications to the latest upstream release - one named app, or every installed app with `--all`. Never installs anything new; a named app that is not installed is an error pointing at `install`. |
-| `ppm.exe run <app> [args...]` | Auto-detects host architecture and launches the app with its settings and data kept in this folder. |
+| `ppm.exe run <app> [args...]` | Auto-detects host architecture and launches the app with its state kept in this folder. |
 | `ppm.exe list [--arch <x64\|arm64\|all>]` | Lists all configured apps and dynamic presence status across architectures. |
 | `ppm.exe uninstall <app> [--arch <x64\|arm64\|all>]` | Removes an installed application (all architectures by default), refusing while an installed application depends on it; removes its launcher once no copy remains. |
 | `ppm.exe clean` | Empties `.ppm/cache` and removes the staging/retired folders an interrupted install leaves beside an application. |

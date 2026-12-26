@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
-description = "Carry your Windows apps and their settings in one folder or on a USB drive, without cluttering the PC you use them on"
+description = "Portable Windows package manager and runner: carry apps and their state in one folder or USB drive, leaving the host PC clean"
 readme = "../../README.md"
 keywords = [
     "portable",
