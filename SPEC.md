@@ -190,10 +190,11 @@ temporary folder and a machine-wide folder that must stay on the host.
 Auxiliary modes: `--child` (verify isolated environment in a spawned child),
 `--echo-args` (argument passthrough echo), `--help` (passthrough help).
 
-Fixture applications beside it stand for a kind of program each: `windowed-app` (no console) and
-`demanding-app` (its manifest demands administrator rights). They report their rights, whether the
+Fixture applications beside it stand for a kind of program each: `windowed-app` (no console),
+`demanding-app` (its manifest demands administrator rights) and `any-processor-app` (.NET
+Framework, built for any processor). They report their rights, whether the
 engine is loaded and their arguments to `<name>.txt` in the user profile, and exit with 7;
-`--start <program> [args...]` has them start another program and exit with its code.
+`--start <program> [args...]` has the first two start another program and exit with its code.
 
 The integration harness (`e2e_isolation.rs`) asserts both process success and
 that the process identity suite executed.

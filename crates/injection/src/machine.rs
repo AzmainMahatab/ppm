@@ -43,6 +43,14 @@ impl Machine {
         }
     }
 
+    pub(crate) const fn image_machine(self) -> IMAGE_FILE_MACHINE {
+        match self {
+            Self::X86 => IMAGE_FILE_MACHINE_I386,
+            Self::X64 => IMAGE_FILE_MACHINE_AMD64,
+            Self::Arm64 => IMAGE_FILE_MACHINE_ARM64,
+        }
+    }
+
     pub const fn is_64_bit(self) -> bool {
         !matches!(self, Self::X86)
     }

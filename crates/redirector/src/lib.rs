@@ -67,12 +67,17 @@ pub unsafe extern "system" fn DllMain(
             // injects.
             // SAFETY: called once, at attach, as Detours documents.
             unsafe { injection::detours::DetourRestoreAfterWith() };
+            // SAFETY: at attach, right after the restore.
+            let corrected = unsafe { injection::correct_managed_machine() };
 
             HMODULE_SELF.store(h_inst_dll as isize, Ordering::SeqCst);
             paths::init_paths();
             paths::init_logger();
 
             tracing::info!("redirector.dll attached to process (PID: {})", std::process::id());
+            if let Err(error) = corrected {
+                tracing::error!("cannot correct the .NET program's header, which .NET may refuse: {error}");
+            }
 
             // Initialize every isolation boundary: registry, process spawning, credentials, shell, startup
             registry::init_hooks();

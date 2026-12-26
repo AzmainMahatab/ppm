@@ -228,6 +228,7 @@ struct FixtureApplications {
 impl FixtureApplications {
     const WINDOWED: &str = "windowed-app";
     const DEMANDING: &str = "demanding-app";
+    const ANY_PROCESSOR: &str = "any-processor-app";
 
     fn new(administrator: bool) -> Self {
         let env = TestEnvironment::new();
@@ -239,6 +240,7 @@ impl FixtureApplications {
         ] {
             fs::copy(program, folder.join(name).with_extension("exe")).expect("Failed to copy a fixture");
         }
+        compile_for_any_processor(&folder.join(Self::ANY_PROCESSOR).with_extension("exe"));
         let entry = |name: &str| {
             format!(
                 r#""{name}": {{
@@ -250,9 +252,10 @@ impl FixtureApplications {
             )
         };
         env.write_manifest(&format!(
-            r#"{{ "apps": {{ {}, {} }} }}"#,
+            r#"{{ "apps": {{ {}, {}, {} }} }}"#,
             entry(Self::WINDOWED),
-            entry(Self::DEMANDING)
+            entry(Self::DEMANDING),
+            entry(Self::ANY_PROCESSOR)
         ));
         Self { env, folder }
     }
@@ -276,6 +279,38 @@ impl FixtureApplications {
         fs::read_to_string(self.env.root().join("Home").join(reporter).with_extension("txt"))
             .expect("the fixture's report")
     }
+}
+
+/// Builds the .NET fixture with the compiler every Windows has.
+#[cfg(windows)]
+fn compile_for_any_processor(program: &Path) {
+    let windows = PathBuf::from(std::env::var_os("WINDIR").expect("WINDIR"));
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("../test-probe/dotnet");
+    let mut target = std::ffi::OsString::from("/out:");
+    target.push(program);
+    let output = Command::new(windows.join(r"Microsoft.NET\Framework\v4.0.30319\csc.exe"))
+        .args(["/nologo", "/platform:anycpu"])
+        .arg(target)
+        .arg("any-processor-app.cs")
+        .current_dir(sources)
+        .output()
+        .expect("Failed to start the .NET compiler");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
+/// On ARM64 Windows runs such a program as an emulated x64 process, started by an ARM64 `ppm`.
+#[test]
+#[cfg(windows)]
+fn a_dotnet_application_for_any_processor_runs_isolated() {
+    let app = FixtureApplications::ANY_PROCESSOR;
+    assert_eq!(
+        FixtureApplications::new(false).report_of(app, app, &["one", "two three"]),
+        "administrator=false engine=true arguments=one|two three"
+    );
 }
 
 /// Applications are carried to PCs where the user has no administrator rights, so one that demands

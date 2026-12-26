@@ -22,7 +22,7 @@ mod image;
 mod machine;
 
 pub use engine::{ENGINE_DLL_32, ENGINE_DLL_64, EngineChoice, Route, choose_engine, encode_in_code_page};
-pub use image::{ImportDirectory, import_directory};
+pub use image::{ImportDirectory, correct_managed_machine, import_directory};
 pub use machine::Machine;
 
 use std::ffi::c_void;

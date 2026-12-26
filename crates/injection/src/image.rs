@@ -8,7 +8,11 @@ use windows_sys::Win32::Foundation::{
     ERROR_BAD_EXE_FORMAT, ERROR_PARTIAL_COPY, HANDLE, RtlNtStatusToDosError,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
 use windows_sys::Win32::System::Threading::PROCESS_BASIC_INFORMATION;
+
+use crate::Machine;
 
 /// Where an image keeps its import table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +32,10 @@ const NT_OPTIONAL_HEADER: usize = 24;
 /// optional header depends on its format.
 const PE32_IMPORT_ENTRY: usize = 96 + 8;
 const PE32_PLUS_IMPORT_ENTRY: usize = 112 + 8;
+/// The .NET directory is the fifteenth entry; a program without .NET code has none.
+const PE32_PLUS_CLR_ENTRY: usize = 112 + 14 * 8;
+/// The machine is the first field of the file header, after the 4-byte signature.
+const NT_MACHINE: usize = 4;
 const PE32_MAGIC: u16 = 0x10B;
 const PE32_PLUS_MAGIC: u16 = 0x20B;
 
@@ -63,6 +71,51 @@ pub unsafe fn import_directory(process: HANDLE) -> io::Result<ImportDirectory> {
             address: u32::from_le_bytes(read(process, optional_header + entry)?),
             size: u32::from_le_bytes(read(process, optional_header + entry + size_of::<u32>())?),
         })
+    }
+}
+
+/// Names the machine this process runs as in the header of its own .NET executable.
+///
+/// # Why
+/// Detours turns the 32-bit header of a .NET program built for any processor into a 64-bit one, and
+/// writes the machine Detours itself was built for into it. On ARM64 such a program runs as an
+/// emulated x64 process, but the ARM64 `ppm` starts it, and .NET refuses a program whose header names
+/// another machine (`BadImageFormatException`).
+///
+/// # Safety
+/// Must run in the injected process at attach, after `DetourRestoreAfterWith` and before the
+/// program's own code.
+pub unsafe fn correct_managed_machine() -> io::Result<()> {
+    // SAFETY: the executable's headers are mapped for as long as the process lives, and no other
+    // thread runs yet that could read them while they change.
+    unsafe {
+        let image = GetModuleHandleW(std::ptr::null()).cast::<u8>();
+        if image.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let nt_headers = image.add(image.add(DOS_NT_HEADERS).cast::<u32>().read_unaligned() as usize);
+        let optional_header = nt_headers.add(NT_OPTIONAL_HEADER);
+        let converted = optional_header.cast::<u16>().read_unaligned() == PE32_PLUS_MAGIC
+            && optional_header
+                .add(PE32_PLUS_CLR_ENTRY)
+                .cast::<u32>()
+                .read_unaligned()
+                != 0;
+        let machine = nt_headers.add(NT_MACHINE).cast::<u16>();
+        let own = Machine::current().image_machine();
+        if !converted || machine.read_unaligned() == own {
+            return Ok(());
+        }
+        let mut protection = 0;
+        let length = size_of::<u16>();
+        if VirtualProtect(machine.cast(), length, PAGE_READWRITE, &mut protection) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        machine.write_unaligned(own);
+        if VirtualProtect(machine.cast(), length, protection, &mut protection) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 }
 
