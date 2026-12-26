@@ -100,6 +100,7 @@
 - [x] R55 .NET Framework applications built for any processor run on ARM64 — they no longer end at start with `BadImageFormatException`. [details](docs/roadmap/R55.md#r55-net-framework-applications-built-for-any-processor-run-on-arm64)
 - [x] R56 A program an application starts as administrator stays isolated — it is refused, or starts with the engine where the application has the rights. [details](docs/roadmap/R56.md#r56-a-program-an-application-starts-as-administrator-stays-isolated)
 - [x] R57 Registry use that failed on the application's own keys — COM classes an application registers, its own hive files, and copying, listing or watching its keys work as in Windows. [details](docs/roadmap/R57.md#r57-registry-use-that-failed-on-the-applications-own-keys)
+- [x] R58 Encrypted secrets move with the folder — what an application encrypts for its user, such as a browser's saved sign-ins, can be read on the next PC. [details](docs/roadmap/R58.md#r58-encrypted-secrets-move-with-the-folder)
 
 ## Desktop application
 

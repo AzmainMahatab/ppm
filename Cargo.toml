@@ -38,6 +38,7 @@ publish = false
 # Intention: Single-source every third-party dependency version so the three crates can never drift.
 # Why: Only versions centralize; feature sets stay per-crate and additive (see windows-sys).
 [workspace.dependencies]
+aes-gcm = "0.11"
 anyhow = "1"
 cab = "0.6"
 cc = "1.16"

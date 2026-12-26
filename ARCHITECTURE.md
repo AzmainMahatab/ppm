@@ -91,7 +91,7 @@ graph TD
 ├──────────────────────┼───────────────────────────────┼─────────────────────────────────┤
 │ 1. Registry (CoW)    │ kernelbase.dll / advapi32.dll │ Win32 Application Registry APIs │
 │ 2. Process Spawning  │ kernelbase.dll / kernel32.dll │ CreateProcess W / A / AsUserW   │
-│ 3. Credentials       │ advapi32.dll                  │ Cred Read/Write/Delete/Enumerate│
+│ 3. Credentials       │ advapi32.dll / crypt32.dll    │ Cred*, Crypt(Un)ProtectData     │
 │ 4. Shell Paths       │ shell32 / windows.storage.dll │ Known Folders / Profile Paths   │
 │ 5. Process Identity  │ shell32.dll                   │ SetCurrentProcessExplicitAppId  │
 │ 6. Startup           │ combase.dll / kernel32.dll    │ Task Scheduler, Restart Request │
@@ -105,12 +105,15 @@ graph TD
 | **`NtResumeThread`** | `ntdll.dll` | Checks a child again that the application itself created suspended. Such a child can be changed before it runs: Firefox copies the import table of its executable over the child's, which removes the engine. If the import table is not as the injection left it, the engine is added again; if that fails, the resume fails. |
 | **`NtCreateKey`, `NtOpenKey`, `NtOpenKeyEx`, `NtSetValueKey`, `NtDeleteValueKey`, `NtDeleteKey`, `NtQueryValueKey`** | `ntdll.dll` | Apply the overlay to registry calls that do not pass through a `Reg*` function; Chromium's launcher module makes them. Keys of hive files an application loads for itself are left alone. While a `Reg*` hook runs, these forward. `NtRenameKey` is refused for keys of the host's hives. |
 | **`NtClose`** | `ntdll.dll` | Closes the handles the engine makes up for keys that exist only in the overlay; every other handle is forwarded after one comparison. |
+| **`NtQueryKey`, `NtEnumerateKey`, `NtEnumerateValueKey`** | `ntdll.dll` | Describe and list keys that exist only in the overlay, and show the merged listing for the others. COM asks for a key's name this way, and `RegCopyTreeW` lists its source. |
+| **`NtDuplicateObject`, `NtNotifyChangeKey`, `NtQuerySecurityObject`, `NtSetSecurityObject`, `NtSetInformationKey`, `NtFlushKey`** | `ntdll.dll` | Accept the handles the engine makes up. Every other handle is forwarded. A wait for changes does not end when the overlay changes. |
+| **`NtCreateKeyTransacted`, `NtOpenKeyTransacted`, `NtOpenKeyTransactedEx`** | `ntdll.dll` | Treated as the plain calls, so that no key is created on the host. The transaction itself is not kept. |
 | **`RegOpenKeyExW`** | `kernelbase.dll` / `advapi32.dll` | Normalizes registry paths (`HKCU\...`, `HKLM\...`); tracks handle in `VirtualHandleTable`. |
 | **`RegCreateKeyExW`** | `kernelbase.dll` / `advapi32.dll` | Creates key in the portable overlay; registers handle in `VirtualHandleTable`. A key the host already holds is opened read-only so its data shows through; the host registry never gets a new key. The disposition reports whether the key existed in the application's view. |
 | **`RegQueryValueExW`** | `kernelbase.dll` / `advapi32.dll` | Queries the portable overlay and tombstones; falls back to host OS for unshadowed reads. Unreadable stored bytes read as absent rather than unmasking host data. |
 | **`RegGetValueW`** | `kernelbase.dll` / `advapi32.dll` | Resolves `lpSubKey` against the overlay. Without this hook the API opened its subkey through an internal entry point and the read escaped to the host. Applies the `RRF_RT_*` type filter, REG_EXPAND_SZ expansion and the string NUL-termination guarantee. |
 | **`RegSetValueExW`** | `kernelbase.dll` / `advapi32.dll` | Stores the typed value in memory and appends one record to the `.ppm/system/registry.jsonl` journal. Appending is O(1) and cannot erase another process's records - the previous shape re-serialized the whole hive per write, so one injected process's snapshot silently dropped the keys another had written. |
-| **`RegDeleteValueW`, `RegDeleteKeyW`, `RegDeleteKeyExW`, `RegDeleteTreeW`** | `kernelbase.dll` / `advapi32.dll` | Records tombstones in the overlay store, masking host values and keys. `RegDeleteKeyExW` and `RegDeleteTreeW` reach `RegDeleteKeyExInternalW` without passing through `RegDeleteKeyW`, so leaving them unhooked deleted keys in the **real host registry**. Tombstones resolve through ancestors, so a deleted key also masks host-only children; `RegDeleteTreeW` keeps the key and masks its subkeys and values. |
+| **`RegDeleteValueW`, `RegDeleteKeyW`, `RegDeleteKeyExW`, `RegDeleteTreeW`/`A`** | `kernelbase.dll` / `advapi32.dll` | Records tombstones in the overlay store, masking host values and keys. `RegDeleteKeyExW` and `RegDeleteTreeW` reach `RegDeleteKeyExInternalW` without passing through `RegDeleteKeyW`, so leaving them unhooked deleted keys in the **real host registry**. Tombstones resolve through ancestors, so a deleted key also masks host-only children; `RegDeleteTreeW` keeps the key and masks its subkeys and values. |
 | **`RegSetValueExA`, `RegSetKeyValueW/A`, `RegSetValueW/A`, `RegDeleteValueA`, `RegDeleteKeyValueW/A`, `RegOpenKeyExA`, `RegCreateKeyExA`** | `kernelbase.dll` / `advapi32.dll` | Same overlay behavior as the wide writes, deletes, opens and creates above. The ANSI entry points convert names and text payloads from the ANSI code page and use the shared store path. Without these hooks the legacy writers reached the host registry (`RegSetValueExA`, `RegSetKeyValueA`, `RegSetValueA`, `RegDeleteValueA`), or were refused because a handle opened through `RegOpenKeyExA` was unknown. |
 | **`RegQueryValueExA`, `RegGetValueA`** | `kernelbase.dll` / `advapi32.dll` | Serve overlay values through the shared read path, encoding text payloads to the ANSI code page. Without these hooks an overlay value read through the ANSI API returned `ERROR_FILE_NOT_FOUND`. |
 | **`RegEnumKeyExA`, `RegEnumValueA`, `RegQueryInfoKeyA`** | `kernelbase.dll` / `advapi32.dll` | Serve the same merged listing as the wide enumerators. Names are measured and bounded in ANSI bytes, the unit the caller sizes its buffers in. Without these hooks the host listing omitted overlay values. |
@@ -118,6 +121,7 @@ graph TD
 | **`RegOpenCurrentUser`** | `kernelbase.dll` / `advapi32.dll` | Registers the returned handle as the `HKCU` hive so operations on it stay tracked. |
 | **`RegCloseKey`** | `kernelbase.dll` / `advapi32.dll` | Cleans up handles in `VirtualHandleTable`. |
 | **`CredReadW`/`A`, `CredWriteW`/`A`, `CredDeleteW`/`A`, `CredEnumerateW`/`A`** | `advapi32.dll` | Intercepts credentials and persists to `.ppm/system/credentials.json` (plaintext at rest - see SPEC §3). Reads, deletes and enumerations are clean-roomed: the host credential store is never modified and never leaks into the application. |
+| **`CryptProtectData`, `CryptUnprotectData`** | `crypt32.dll` | Encrypt with a key kept in `.ppm/system/secrets.key`, so an application's saved sign-ins can be read on the next PC. Data Windows encrypted is passed on to Windows. See [ADR-013](docs/adr/013-encrypt-for-the-portable-root.md). |
 | **`SHGetKnownFolderPath`, `SHGetKnownFolderIDList`, `SHGetFolderPathW`/`A`, `SHGetFolderLocation`, `SHGetSpecialFolderPathW`/`A`, `SHGetSpecialFolderLocation`** | `shell32.dll`, `windows.storage.dll` | Asks Windows for the folder's default path; a default inside the host user's profile is moved to the same place under `<root>\Home`. One rule covers every per-user folder, where a list of folder ids missed `Downloads`, `LocalLow` and `Saved Games`. |
 | **`GetUserProfileDirectoryW`/`A`** | `userenv.dll` | Returns `<root>\Home` as user profile directory. The two forms are separate implementations. |
 | **`CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUserW`/`A`** | `userenv.dll` | Windows builds these variables from the user's profile, not from the caller's environment, so `%LOCALAPPDATA%` was the host's. The portable profile's variables are put into the block, and strings are expanded against it. Windows' account library finds its cache this way. The ANSI expansion calls the wide one, but in an x64 process on ARM64 that call bypasses the hook, so both are hooked. |
@@ -192,6 +196,7 @@ crates/redirector/src/
 │   ├── handle_table.rs             # Virtual Handle Table, Key Scope & Pseudo-Handle Mapping
 │   ├── key_name.rs                 # One Name per Key: Kernel Names & HKEY_USERS Aliases
 │   ├── native.rs                   # ntdll Detour Hooks
+│   ├── native_keys.rs              # ntdll Detour Hooks That Describe, List & Copy Keys
 │   └── hooks.rs                    # Win32 (KernelBase / advapi32) Detour Hooks
 │
 ├── process/                        # Process Isolation
@@ -201,6 +206,8 @@ crates/redirector/src/
 │
 ├── credentials/                    # Credential Store Isolation
 │   ├── mod.rs                      # Credentials module export & initialization
+│   ├── sealed.rs                   # Encryption With the Portable Root's Own Key (.ppm/system/secrets.key)
+│   ├── protection.rs               # CryptProtectData / CryptUnprotectData Detours
 │   ├── vault.rs                    # Portable Credential Vault, keyed by target+type (.ppm/system/credentials.json)
 │   └── hooks.rs                    # Cred* API Detours
 │

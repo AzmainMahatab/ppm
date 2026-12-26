@@ -5,6 +5,9 @@ use std::process::{Command, Output};
 #[cfg(windows)]
 #[path = "e2e_support/host_registry.rs"]
 mod host_registry;
+#[cfg(windows)]
+#[path = "e2e_support/host_secret.rs"]
+mod host_secret;
 
 const SINGLE_PROBE_MANIFEST: &str = r#"{
         "$schema": "./apps.schema.json",
@@ -141,6 +144,11 @@ impl TestEnvironment {
     /// tree, and asserts afterwards that the run left the real tree exactly as seeded.
     fn run_probe(&self, app: &str) -> Output {
         let host_keys = host_registry::SeededProbeRoot::seed(app);
+        fs::write(
+            self.root().join("host-secret.bin"),
+            host_secret::protect(b"saved sign-in"),
+        )
+        .expect("host-secret.bin");
         let output = Command::new(self.root().join("ppm.exe"))
             .args(["run", app])
             .current_dir(self.root())
@@ -202,6 +210,12 @@ fn test_e2e_isolation_with_probe() {
         .root()
         .join(r"Home\AppData\Roaming\Microsoft\Windows\Start Menu\Programs");
     assert!(start_menu.is_dir(), "the portable profile must have a Start menu");
+
+    let portable = fs::read(env.root().join("portable-secret.bin")).expect("the probe wrote its secret");
+    assert!(
+        !host_secret::can_open(&portable),
+        "a secret Windows can open is tied to this PC and lost on the next one"
+    );
 
     let cred_json = env.root().join(".ppm").join("system").join("credentials.json");
     assert!(

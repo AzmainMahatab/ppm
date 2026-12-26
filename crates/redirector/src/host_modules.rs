@@ -15,6 +15,7 @@
 
 use std::ffi::c_void;
 use windows_sys::Win32::Foundation::{HANDLE, HMODULE};
+use windows_sys::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_PROMPTSTRUCT};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::core::{BOOL, GUID, HRESULT, PCWSTR, PWSTR};
 
@@ -26,6 +27,16 @@ static SHELL32_IMPORT: unsafe extern "system" fn(*const GUID, u32, HANDLE, *mut 
 
 static USERENV_IMPORT: unsafe extern "system" fn(HANDLE, PWSTR, *mut u32) -> BOOL =
     windows_sys::Win32::UI::Shell::GetUserProfileDirectoryW;
+
+static CRYPT32_IMPORT: unsafe extern "system" fn(
+    *const CRYPT_INTEGER_BLOB,
+    PCWSTR,
+    *const CRYPT_INTEGER_BLOB,
+    *const c_void,
+    *const CRYPTPROTECT_PROMPTSTRUCT,
+    u32,
+    *mut CRYPT_INTEGER_BLOB,
+) -> BOOL = windows_sys::Win32::Security::Cryptography::CryptProtectData;
 
 // Why declared here: the bindings know this function only as an export of shell32.dll.
 #[cfg_attr(
@@ -60,6 +71,7 @@ pub(crate) fn loaded(name: PCWSTR) -> HMODULE {
         &ADVAPI32_IMPORT,
         &SHELL32_IMPORT,
         &USERENV_IMPORT,
+        &CRYPT32_IMPORT,
         &WINDOWS_STORAGE_IMPORT,
     ));
     // SAFETY: `name` is a NUL-terminated module name; the lookup takes no loader action.

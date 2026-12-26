@@ -39,6 +39,7 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_Security",
+    "Win32_Security_Cryptography",
     "Win32_UI_WindowsAndMessaging",
     "Win32_Graphics_Gdi",
     "Win32_Security_Credentials",
@@ -49,6 +50,7 @@ windows-sys = { workspace = true, features = [
     "Win32_System_Environment",
     "Win32_System_Registry"
 ] }
+aes-gcm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 parking_lot.workspace = true
