@@ -27,6 +27,9 @@ An application runs as an ordinary user. Its entry can ask for more with `"admin
   user; they name the administrators otherwise, and the application could not open its own pipes.
 - **With `"administrator": true`, an ordinary `ppm` has Windows ask the user**, and what Windows then
   starts as administrator is `ppm` itself, which isolates the application as always.
+- **A program the application itself wants started as administrator** (the shell's `runas` verb) is
+  refused as if the user had declined, because Windows would start it through a service, without
+  the engine. For an application that has the rights, the shell starts the program as its own child.
 - **A folder that only an administrator can write to is refused** by an elevated `ppm`, because the
   application could not save its state there.
 
@@ -38,6 +41,8 @@ An application runs as an ordinary user. Its entry can ask for more with `"admin
   rights but Windows reports it as elevated, so applications that ask choose the wrong way.
 - **Ask for administrator rights whenever a program demands them.** Many programs demand them for an
   installer's or updater's sake, and on another person's PC the user cannot give them.
+- **Start a program wanted as administrator without the rights**, instead of refusing it. An
+  application that restarts itself until it is administrator would do so forever.
 
 ## Consequences
 
@@ -48,5 +53,5 @@ An application runs as an ordinary user. Its entry can ask for more with `"admin
 - The environment variable is an established Windows feature, but Microsoft documents only the
   `RunAsInvoker` fix itself, not the variable. An end-to-end test starts a program that demands the
   rights, so a Windows that stops honouring it fails the suite.
-- Not covered: an application that itself asks Windows to start a program as administrator (the
-  `runas` verb). The program then runs without the engine if the user agrees (roadmap item R56).
+- An editor that offers to restart as administrator to save a protected file reports that this was
+  declined. The engine's log names the program and the setting.

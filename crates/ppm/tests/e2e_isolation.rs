@@ -262,13 +262,7 @@ impl FixtureApplications {
 
     /// Runs `app` and returns what `reporter`, itself or a program it starts, reported.
     fn report_of(&self, reporter: &str, app: &str, arguments: &[&str]) -> String {
-        let output = Command::new(self.env.root().join("ppm.exe"))
-            .args(["run", app])
-            .args(arguments)
-            .current_dir(self.env.root())
-            .env("PPM_ROOT", self.env.root())
-            .output()
-            .expect("Failed to run ppm");
+        let output = self.run(app, arguments);
         // 7 is the fixtures' own exit code.
         assert_eq!(
             output.status.code(),
@@ -276,8 +270,21 @@ impl FixtureApplications {
             "{app}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        fs::read_to_string(self.env.root().join("Home").join(reporter).with_extension("txt"))
-            .expect("the fixture's report")
+        fs::read_to_string(self.report_file(reporter)).expect("the fixture's report")
+    }
+
+    fn report_file(&self, reporter: &str) -> PathBuf {
+        self.env.root().join("Home").join(reporter).with_extension("txt")
+    }
+
+    fn run(&self, app: &str, arguments: &[&str]) -> Output {
+        Command::new(self.env.root().join("ppm.exe"))
+            .args(["run", app])
+            .args(arguments)
+            .current_dir(self.env.root())
+            .env("PPM_ROOT", self.env.root())
+            .output()
+            .expect("Failed to run ppm")
     }
 }
 
@@ -336,6 +343,32 @@ fn applications_and_their_children_run_without_administrator_rights() {
     );
 }
 
+/// Windows would start such a program through a service, without the engine.
+#[test]
+#[cfg(windows)]
+fn a_program_an_application_wants_started_as_administrator_is_refused() {
+    // winerror.h: ERROR_CANCELLED, what the shell reports when the user answers no.
+    const CANCELLED: i32 = 1223;
+    let fixtures = FixtureApplications::new(false);
+    let (app, wanted) = (FixtureApplications::WINDOWED, FixtureApplications::DEMANDING);
+    let program = fixtures.folder.join("demanding-app.exe");
+    let program = program.to_str().expect("a temporary folder with a Unicode name");
+
+    for function in [
+        "ShellExecuteExW",
+        "ShellExecuteExA",
+        "ShellExecuteW",
+        "ShellExecuteA",
+    ] {
+        let output = fixtures.run(app, &["--ask", function, program]);
+        assert_eq!(output.status.code(), Some(CANCELLED), "{function}");
+        assert!(
+            !fixtures.report_file(wanted).exists(),
+            "{function} started the program"
+        );
+    }
+}
+
 /// Without administrator rights Windows would ask the user, which no test can answer; the start
 /// through that question is covered by `tools/probes/administrator_question.ps1`.
 #[test]
@@ -352,6 +385,16 @@ fn an_application_whose_entry_asks_for_administrator_rights_gets_them() {
             fixtures.report_of(app, app, &[]),
             "administrator=true engine=true arguments=",
             "{app}"
+        );
+    }
+
+    let (app, wanted) = (FixtureApplications::WINDOWED, FixtureApplications::DEMANDING);
+    let program = fixtures.folder.join("demanding-app.exe");
+    let program = program.to_str().expect("a temporary folder with a Unicode name");
+    for function in ["ShellExecuteExW", "ShellExecuteExA"] {
+        assert_eq!(
+            fixtures.report_of(wanted, app, &["--ask", function, program, function]),
+            format!("administrator=true engine=true arguments={function}")
         );
     }
 }

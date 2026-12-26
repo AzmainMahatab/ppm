@@ -564,7 +564,7 @@ pub fn init_hooks() {
         //
         //      Still outside this surface, by documented limitation rather than oversight:
         //      `ShellExecuteEx` verbs that Explorer executes out of process, where the caller
-        //      never holds the child's handles.
+        //      never holds the child's handles. The `runas` verb is not among them (`elevation`).
         let hooks: [(&str, &AtomicPtr<c_void>, *mut c_void); 3] = [
             (
                 "CreateProcessW",

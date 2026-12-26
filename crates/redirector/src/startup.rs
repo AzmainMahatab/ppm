@@ -66,7 +66,7 @@ unsafe fn refused_starter(class: *const GUID) -> Option<&'static str> {
     (same_class(class, &SHELL_WINDOWS) && runs_as_administrator()).then_some("Explorer")
 }
 
-fn runs_as_administrator() -> bool {
+pub(crate) fn runs_as_administrator() -> bool {
     static ELEVATED: OnceLock<bool> = OnceLock::new();
     *ELEVATED.get_or_init(|| {
         let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };

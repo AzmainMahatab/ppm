@@ -154,6 +154,10 @@ runs as administrator. With `"administrator": true` it runs as administrator:
 ordinary application from a folder that only administrators can write to. A program started by its
 path has no entry and runs as an ordinary user.
 
+A program an ordinary application asks the shell to start as administrator (the `runas` verb) is
+refused with `ERROR_CANCELLED`, as when the user declines. An application that runs as administrator
+starts it as its own child, with the engine.
+
 ## 4. On-Disk Layout Invariants
 
 ```
@@ -194,7 +198,8 @@ Fixture applications beside it stand for a kind of program each: `windowed-app` 
 `demanding-app` (its manifest demands administrator rights) and `any-processor-app` (.NET
 Framework, built for any processor). They report their rights, whether the
 engine is loaded and their arguments to `<name>.txt` in the user profile, and exit with 7;
-`--start <program> [args...]` has the first two start another program and exit with its code.
+`--start <program> [args...]` has the first two start another program and exit with its code;
+`--ask <shell function> <program> [args...]` has them ask for it to run as administrator.
 
 The integration harness (`e2e_isolation.rs`) asserts both process success and
 that the process identity suite executed.

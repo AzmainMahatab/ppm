@@ -17,7 +17,8 @@ six isolation boundaries via Microsoft Detours:
 | 6 | Startup | `CoCreateInstance`, `CoCreateInstanceEx`, `CoGetClassObject`, `RegisterApplicationRestart` | An application cannot schedule tasks or ask to be started again after a restart: Windows would start it without the engine. As administrator it cannot have Explorer start a program for it. Its `Run` entries and startup shortcuts stay in the portable root through boundaries 1 and 4 |
 
 Applications run as an ordinary user, also when their program demands administrator rights or `ppm`
-itself has them; an entry with `"administrator": true` has Windows ask for them.
+itself has them; an entry with `"administrator": true` has Windows ask for them. A program an ordinary
+application wants started as administrator is refused, since it would run without isolation.
 
 Alongside the hooks, the runner builds the child's environment block from the manifest: `env`
 (per-app) and `global_env` (any-launch) blocks with `{root}`/`{home}`/`{arch}` templates, with the
