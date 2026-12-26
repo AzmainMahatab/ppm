@@ -516,7 +516,7 @@ impl VirtualRegistry {
     }
 
     /// Masks every subkey and every value of the key while leaving the key itself openable -
-    /// the `RegDeleteTreeW` contract.
+    /// what `RegDeleteTreeW` does when it is given no subkey.
     pub fn delete_tree(&self, key_path: &str) {
         self.record(RegistryOp::DeleteTree {
             key: key_path.to_string(),
@@ -852,7 +852,7 @@ mod tests {
 
         store.delete_tree("HKCU\\Software\\App");
 
-        // The key itself survives - that is the RegDeleteTreeW contract ...
+        // The key itself survives, as with RegDeleteTreeW on an open key ...
         assert_eq!(store.resolve_key("HKCU\\Software\\App"), KeyResolution::Virtual);
         // ... while its values and subkeys, overlay and host alike, are gone.
         assert_eq!(

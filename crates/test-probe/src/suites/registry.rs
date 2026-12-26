@@ -25,6 +25,7 @@ use crate::support::{from_wide_ptr, to_wide};
 mod ansi;
 mod names;
 mod native;
+mod virtual_keys;
 
 const REG_CREATED_NEW_KEY: u32 = 1;
 const REG_OPENED_EXISTING_KEY: u32 = 2;
@@ -46,6 +47,7 @@ pub(crate) fn run() -> Result<(), String> {
     ansi::run(&root)?;
     names::run(&root)?;
     native::run(&root)?;
+    virtual_keys::run(&root)?;
     // Runs last: it tombstones the whole probe subtree.
     delete_key_is_isolated(&root)?;
 
@@ -255,7 +257,7 @@ fn delete_tree_is_isolated(root: &str) -> Result<(), String> {
             return Err(format!("RegDeleteTreeW failed with code {status}"));
         }
 
-        // The RegDeleteTreeW contract: the subtree goes, the key itself stays.
+        // The named key goes with its subtree.
         let child_wide = to_wide(&child);
         let mut probe_type = 0u32;
         let mut probe_len = 0u32;
@@ -274,8 +276,8 @@ fn delete_tree_is_isolated(root: &str) -> Result<(), String> {
             ));
         }
 
-        // The tree key itself stays in view (with its subtree gone); the child does not.
-        assert_opens_seeded_key(&tree).map_err(|e| format!("after RegDeleteTreeW: {e}"))?;
+        // Re-creating the tree must not bring its deleted child back.
+        assert_deleted_in_view(&tree, "RegDeleteTreeW")?;
         assert_deleted_in_view(&child, "RegDeleteTreeW")
     }
 }

@@ -10,9 +10,7 @@
 //! that only exist above this layer. While one of them runs, the shared re-entry flag makes the
 //! hooks here forward, so nothing is applied twice.
 //!
-//! # What is not covered
-//! Listing a key through `NtEnumerateKey` or `NtEnumerateValueKey` shows the host's entries only,
-//! and a transacted create (`NtCreateKeyTransacted`) makes its key on the host.
+//! What tells about a key, or uses its handle, is in `native_keys`.
 
 use std::ffi::c_void;
 use std::sync::atomic::AtomicPtr;
@@ -30,7 +28,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::{REG_CREATED_NEW_KEY, REG_OPENED_EXISTING_KEY};
 
 use super::handle_table::{KeyScope, get_handle_table, may_be_synthetic};
-use super::hooks::{IN_REG_HOOK, host_read_access, resolve_full_key, value_bytes};
+use super::hooks::{IN_REG_HOOK, host_read_access, overlay_path, resolve_full_key, value_bytes};
 use super::key_name;
 use super::store::{KeyResolution, ValueResolution, get_registry_store};
 use crate::detour::{guard_detour, hook_export, load_trampoline};
@@ -72,14 +70,14 @@ static REAL_NT_QUERY_VALUE_KEY: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::nul
 static REAL_NT_CLOSE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 /// A key the overlay can hold. `synthetic` marks a handle without a host key behind it.
-struct Key {
-    path: String,
+pub(super) struct Key {
+    pub(super) path: String,
     synthetic: bool,
 }
 
 /// The key open as `handle`, or none for a key outside the machine and user hives: a hive file an
 /// application loaded for itself, whose content is that file and not the host's registry.
-fn key_of(handle: HANDLE) -> Option<Key> {
+pub(super) fn key_of(handle: HANDLE) -> Option<Key> {
     match get_handle_table().resolve(handle) {
         KeyScope::Tracked { path, synthetic } => Some(Key {
             path: key_name::canonical(path),
@@ -93,7 +91,7 @@ fn key_of(handle: HANDLE) -> Option<Key> {
 ///
 /// # Safety
 /// `attributes` must be null or the caller's valid object attributes.
-unsafe fn key_named_by(attributes: *const OBJECT_ATTRIBUTES) -> Option<Key> {
+pub(super) unsafe fn key_named_by(attributes: *const OBJECT_ATTRIBUTES) -> Option<Key> {
     // SAFETY: per the contract.
     let attributes = unsafe { attributes.as_ref() }?;
     let name = unsafe { text_of(attributes.ObjectName) };
@@ -105,7 +103,7 @@ unsafe fn key_named_by(attributes: *const OBJECT_ATTRIBUTES) -> Option<Key> {
     }
     let base = key_of(attributes.RootDirectory)?;
     Some(Key {
-        path: key_name::canonical(resolve_full_key(&base.path, &name)),
+        path: overlay_path(resolve_full_key(&base.path, &name)),
         synthetic: base.synthetic,
     })
 }
@@ -149,7 +147,7 @@ unsafe fn open_key(key: Key, out: *mut HANDLE, host_open: impl Fn() -> NTSTATUS)
     STATUS_SUCCESS
 }
 
-unsafe extern "system" fn hook_nt_open_key(
+pub(super) unsafe extern "system" fn hook_nt_open_key(
     out: *mut HANDLE,
     access: u32,
     attributes: *const OBJECT_ATTRIBUTES,
@@ -165,7 +163,7 @@ unsafe extern "system" fn hook_nt_open_key(
     })
 }
 
-unsafe extern "system" fn hook_nt_open_key_ex(
+pub(super) unsafe extern "system" fn hook_nt_open_key_ex(
     out: *mut HANDLE,
     access: u32,
     attributes: *const OBJECT_ATTRIBUTES,
@@ -182,7 +180,7 @@ unsafe extern "system" fn hook_nt_open_key_ex(
 }
 
 /// Creates the key in the overlay. On the host it is only ever opened, for reading.
-unsafe extern "system" fn hook_nt_create_key(
+pub(super) unsafe extern "system" fn hook_nt_create_key(
     out: *mut HANDLE,
     access: u32,
     attributes: *const OBJECT_ATTRIBUTES,
@@ -312,7 +310,7 @@ unsafe extern "system" fn hook_nt_query_value_key(
         let value_name = unsafe { text_of(name) };
         match get_registry_store().resolve_value(&key.path, &value_name) {
             ValueResolution::Virtual { val_type, data } => {
-                let Some(record) = ValueRecord::new(class, &value_name, val_type, &data) else {
+                let Some(record) = Record::of_value(class, &value_name, val_type, &data) else {
                     return STATUS_INVALID_PARAMETER;
                 };
                 // SAFETY: the caller's buffer of `capacity` bytes and its size cell.
@@ -323,6 +321,32 @@ unsafe extern "system" fn hook_nt_query_value_key(
             ValueResolution::PassThrough => host(),
         }
     })
+}
+
+/// Reads a value the host holds, in the form the caller asked for.
+///
+/// # Safety
+/// `handle` must be a live host key; `buffer` writable for `capacity` bytes; `needed` null or writable.
+pub(super) unsafe fn query_host_value(
+    handle: HANDLE,
+    name: &str,
+    class: KEY_VALUE_INFORMATION_CLASS,
+    buffer: *mut c_void,
+    capacity: u32,
+    needed: *mut u32,
+) -> NTSTATUS {
+    let real_fn: FnNtQueryValueKey =
+        unsafe { std::mem::transmute(load_trampoline(&REAL_NT_QUERY_VALUE_KEY)) };
+    let mut units = name.encode_utf16().collect::<Vec<_>>();
+    // A value name has at most 16,383 characters, so its size in bytes fits.
+    let size = (units.len() * size_of::<u16>()) as u16;
+    let name = UNICODE_STRING {
+        Length: size,
+        MaximumLength: size,
+        Buffer: units.as_mut_ptr(),
+    };
+    // SAFETY: per the contract; `name` outlives the call.
+    unsafe { real_fn(handle, &name, class, buffer, capacity, needed) }
 }
 
 /// Closes a handle the engine made up. Windows does not know it, and in a process that asked for
@@ -337,50 +361,64 @@ unsafe extern "system" fn hook_nt_close(handle: HANDLE) -> NTSTATUS {
     unsafe { real_fn(handle) }
 }
 
-/// A value in the form `NtQueryValueKey` returns it.
-struct ValueRecord {
+/// A key or value in the form the kernel describes it.
+pub(super) struct Record {
     bytes: Vec<u8>,
     /// The part before the name or data; a buffer that cannot hold it receives nothing.
     header: usize,
 }
 
-impl ValueRecord {
+impl Record {
+    /// `fields` come before `body`, the name or data.
+    pub(super) fn new(fields: &[u32], body: &[u8]) -> Self {
+        let mut bytes = fields
+            .iter()
+            .flat_map(|field| field.to_ne_bytes())
+            .collect::<Vec<_>>();
+        let header = bytes.len();
+        bytes.extend_from_slice(body);
+        Self { bytes, header }
+    }
+
+    #[cfg(test)]
+    pub(super) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     /// `None` for an information class Windows does not document for values.
-    fn new(class: KEY_VALUE_INFORMATION_CLASS, name: &str, val_type: u32, data: &[u8]) -> Option<Self> {
+    pub(super) fn of_value(
+        class: KEY_VALUE_INFORMATION_CLASS,
+        name: &str,
+        val_type: u32,
+        data: &[u8],
+    ) -> Option<Self> {
         const TITLE_INDEX: u32 = 0;
         let name = name.encode_utf16().flat_map(u16::to_ne_bytes).collect::<Vec<_>>();
         let (name_size, data_size) = (name.len() as u32, data.len() as u32);
-        let fields = |fields: &[u32]| {
-            fields
-                .iter()
-                .flat_map(|field| field.to_ne_bytes())
-                .collect::<Vec<_>>()
-        };
 
         #[allow(non_upper_case_globals, reason = "the names Windows gives these constants")]
-        let (mut bytes, body): (Vec<u8>, Vec<&[u8]>) = match class {
-            KeyValueBasicInformation => (fields(&[TITLE_INDEX, val_type, name_size]), vec![&name]),
-            KeyValuePartialInformation => (fields(&[TITLE_INDEX, val_type, data_size]), vec![data]),
-            KeyValuePartialInformationAlign64 => (fields(&[val_type, data_size]), vec![data]),
+        match class {
+            KeyValueBasicInformation => Some(Self::new(&[TITLE_INDEX, val_type, name_size], &name)),
+            KeyValuePartialInformation => Some(Self::new(&[TITLE_INDEX, val_type, data_size], data)),
+            KeyValuePartialInformationAlign64 => Some(Self::new(&[val_type, data_size], data)),
             KeyValueFullInformation | KeyValueFullInformationAlign64 => {
                 const HEADER: usize = 5 * size_of::<u32>();
                 let data_offset = (HEADER + name.len()).next_multiple_of(size_of::<u64>());
-                let padding = data_offset - HEADER - name.len();
-                (
-                    fields(&[TITLE_INDEX, val_type, data_offset as u32, data_size, name_size]),
-                    vec![&name, &[0; size_of::<u64>()][..padding], data],
-                )
+                let mut body = name;
+                body.resize(data_offset - HEADER, 0);
+                body.extend_from_slice(data);
+                Some(Self::new(
+                    &[TITLE_INDEX, val_type, data_offset as u32, data_size, name_size],
+                    &body,
+                ))
             }
-            _ => return None,
-        };
-        let header = bytes.len();
-        bytes.extend(body.concat());
-        Some(Self { bytes, header })
+            _ => None,
+        }
     }
 
     /// # Safety
     /// `buffer` must be writable for `capacity` bytes, and `needed` null or writable.
-    unsafe fn serve(&self, buffer: *mut u8, capacity: u32, needed: *mut u32) -> NTSTATUS {
+    pub(super) unsafe fn serve(&self, buffer: *mut u8, capacity: u32, needed: *mut u32) -> NTSTATUS {
         let capacity = if buffer.is_null() { 0 } else { capacity as usize };
         // SAFETY: per the contract; the copy is bounded by both lengths.
         unsafe {
@@ -448,6 +486,7 @@ pub(super) fn init_hooks() {
             tracing::error!("{api}: hook not attached; direct calls to it reach the host registry");
         }
     }
+    super::native_keys::init_hooks();
 }
 
 #[cfg(test)]
@@ -456,14 +495,14 @@ mod tests {
 
     const REG_SZ: u32 = 1;
 
-    fn field(record: &ValueRecord, index: usize) -> u32 {
+    fn field(record: &Record, index: usize) -> u32 {
         let start = index * size_of::<u32>();
         u32::from_ne_bytes(record.bytes[start..start + 4].try_into().expect("four bytes"))
     }
 
     #[test]
     fn value_records_follow_the_documented_layouts() {
-        let record = |class| ValueRecord::new(class, "ab", REG_SZ, b"data!").expect("a documented class");
+        let record = |class| Record::of_value(class, "ab", REG_SZ, b"data!").expect("a documented class");
 
         // KEY_VALUE_PARTIAL_INFORMATION: TitleIndex, Type, DataLength, Data.
         let partial = record(KeyValuePartialInformation);
@@ -485,7 +524,7 @@ mod tests {
     #[test]
     fn a_short_buffer_reports_the_size_it_needs() {
         let record =
-            ValueRecord::new(KeyValuePartialInformation, "", REG_SZ, b"data!").expect("a documented class");
+            Record::of_value(KeyValuePartialInformation, "", REG_SZ, b"data!").expect("a documented class");
         let mut buffer = [0u8; 17];
         let mut serve = |capacity| {
             let mut needed = 0;

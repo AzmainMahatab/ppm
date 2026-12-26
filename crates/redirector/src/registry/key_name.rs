@@ -81,6 +81,12 @@ pub(crate) fn of_handle(key: HANDLE) -> Option<String> {
     of_native_path(&native_name(key)?)
 }
 
+/// Whether the key belongs to a hive file loaded with `RegLoadAppKey`, which only the processes that
+/// load the file can reach.
+pub(crate) fn is_of_own_hive(key: HANDLE) -> bool {
+    native_name(key).is_some_and(|name| strip_prefix_ignoring_case(&name, r"\REGISTRY\A\").is_some())
+}
+
 /// The canonical path of a key by the name the kernel uses. Ex: `\REGISTRY\MACHINE\SOFTWARE`
 pub(crate) fn of_native_path(native: &str) -> Option<String> {
     let path = path_of_native(native);
@@ -100,6 +106,33 @@ fn path_of_native(native: &str) -> Option<String> {
         Some(below) => Some(format!(r"{hive}\{}", without_redirected_view(below))),
         None => rest.is_empty().then(|| hive.to_string()),
     }
+}
+
+/// The kernel's name of a key by its canonical path. Ex: `HKLM\SOFTWARE\App` ->
+/// `\REGISTRY\MACHINE\SOFTWARE\App`
+pub(crate) fn to_native(path: &str) -> String {
+    let (hive, rest) = path.split_once('\\').unwrap_or((path, ""));
+    let base = match (hive, USER_SID.as_deref()) {
+        ("HKCU", Some(sid)) => format!(r"\REGISTRY\USER\{sid}"),
+        ("HKCR", _) => r"\REGISTRY\MACHINE\SOFTWARE\Classes".to_string(),
+        ("HKLM", _) => r"\REGISTRY\MACHINE".to_string(),
+        ("HKU", _) => r"\REGISTRY\USER".to_string(),
+        _ => format!(r"\REGISTRY\{hive}"),
+    };
+    match rest {
+        "" => base,
+        _ => format!(r"{base}\{rest}"),
+    }
+}
+
+/// The places Windows merges into `path` when it lies under `HKEY_CLASSES_ROOT`, the winning one
+/// first: what the user registered, then what the PC did.
+pub(crate) fn merged_classes(path: &str) -> Option<[String; 2]> {
+    let below = strip_prefix_ignoring_case(path, r"HKCR\")?;
+    Some([
+        format!(r"{CLASSES_OF_USER}\{below}"),
+        format!(r"HKLM\SOFTWARE\Classes\{below}"),
+    ])
 }
 
 /// Removes the `WOW6432Node` segment Windows inserts into the name of a 32-bit process's keys.

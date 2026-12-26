@@ -36,6 +36,22 @@ thread_local! {
     pub(super) static IN_REG_HOOK: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Evaluates `$body`, which changes the key `$hkey` in the overlay, or `$host` for a key of a hive file
+/// the application loaded for itself: its content is that file, not the host's registry.
+macro_rules! change_key {
+    ($hkey:expr, $host:expr, $body:expr) => {
+        guard_detour!(
+            &IN_REG_HOOK,
+            $host,
+            if get_handle_table().is_of_own_hive($hkey.cast()) {
+                $host
+            } else {
+                $body
+            }
+        )
+    };
+}
+
 /// Makes this thread's registry calls reach the host until the guard is dropped. `None` when they
 /// do already, inside a hook.
 pub(crate) fn asking_host() -> Option<ReenterGuard> {
@@ -64,6 +80,35 @@ enum Target {
     Untracked,
 }
 
+/// The path under which the overlay holds the key an application named `path`.
+///
+/// # Why
+/// `HKEY_CLASSES_ROOT` is a view of two other places. A class the application registered in one of
+/// them has to be found through the view, or COM and file associations do not work for it.
+///
+/// # Ex
+/// `HKCR\App.Document` -> `HKCU\Software\Classes\App.Document` when the application registered it
+/// there; unchanged when the overlay has nothing to say about it
+pub(super) fn overlay_path(path: String) -> String {
+    let path = key_name::canonical(path);
+    let Some(places) = key_name::merged_classes(&path) else {
+        return path;
+    };
+    let store = get_registry_store();
+    if store.resolve_key(&path) != KeyResolution::PassThrough {
+        return path;
+    }
+    let known = |wanted: fn(&KeyResolution) -> bool| {
+        places
+            .iter()
+            .find(|place| wanted(&store.resolve_key(place)))
+            .cloned()
+    };
+    known(|resolution| *resolution == KeyResolution::Virtual)
+        .or_else(|| known(|resolution| *resolution == KeyResolution::Masked))
+        .unwrap_or(path)
+}
+
 /// Resolves the key an intercepted call addresses from its base handle and subkey.
 fn resolve_target(hkey: HKEY, subkey: *const u16) -> Target {
     resolve_subkey(hkey, &wide_to_string(subkey))
@@ -73,7 +118,7 @@ fn resolve_target(hkey: HKEY, subkey: *const u16) -> Target {
 fn resolve_subkey(hkey: HKEY, subkey: &str) -> Target {
     match get_handle_table().resolve(hkey.cast()) {
         KeyScope::Tracked { path, synthetic } => Target::Resolved {
-            path: key_name::canonical(resolve_full_key(&path, subkey)),
+            path: overlay_path(resolve_full_key(&path, subkey)),
             synthetic,
         },
         KeyScope::Untracked => Target::Untracked,
@@ -386,6 +431,7 @@ type FnRegDeleteKeyValueW = unsafe extern "system" fn(HKEY, *const u16, *const u
 type FnRegDeleteKeyValueA = unsafe extern "system" fn(HKEY, *const u8, *const u8) -> i32;
 type FnRegDeleteKeyW = unsafe extern "system" fn(HKEY, *const u16) -> i32;
 type FnRegDeleteKeyExW = unsafe extern "system" fn(HKEY, *const u16, u32, u32) -> i32;
+type FnRegDeleteTreeA = unsafe extern "system" fn(HKEY, *const u8) -> i32;
 type FnRegDeleteTreeW = unsafe extern "system" fn(HKEY, *const u16) -> i32;
 type FnRegEnumKeyExW = unsafe extern "system" fn(
     HKEY,
@@ -439,6 +485,7 @@ static REAL_REG_DELETE_KEY_VALUE_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr:
 static REAL_REG_DELETE_KEY_VALUE_A: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static REAL_REG_DELETE_KEY_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static REAL_REG_DELETE_KEY_EX_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+static REAL_REG_DELETE_TREE_A: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static REAL_REG_DELETE_TREE_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static REAL_REG_ENUM_KEY_EX_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 static REAL_REG_ENUM_VALUE_W: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
@@ -531,8 +578,8 @@ unsafe extern "system" fn hook_reg_create_key_ex_w(
 ) -> i32 {
     let real_fn: FnRegCreateKeyExW =
         unsafe { std::mem::transmute(load_trampoline(&REAL_REG_CREATE_KEY_EX_W)) };
-    guard_detour!(
-        &IN_REG_HOOK,
+    change_key!(
+        hkey,
         unsafe {
             real_fn(
                 hkey,
@@ -1086,8 +1133,8 @@ unsafe extern "system" fn hook_reg_set_value_ex_w(
     cb_data: u32,
 ) -> i32 {
     let real_fn: FnRegSetValueExW = unsafe { std::mem::transmute(load_trampoline(&REAL_REG_SET_VALUE_EX_W)) };
-    guard_detour!(
-        &IN_REG_HOOK,
+    change_key!(
+        hkey,
         unsafe { real_fn(hkey, lp_value_name, reserved, dw_type, lp_data, cb_data) },
         {
             // SAFETY: RegSetValueExW supplies `cb_data` bytes at `lp_data`.
@@ -1134,8 +1181,8 @@ unsafe extern "system" fn hook_reg_create_key_ex_a(
 ) -> i32 {
     let real_fn: FnRegCreateKeyExA =
         unsafe { std::mem::transmute(load_trampoline(&REAL_REG_CREATE_KEY_EX_A)) };
-    guard_detour!(
-        &IN_REG_HOOK,
+    change_key!(
+        hkey,
         unsafe {
             real_fn(
                 hkey,
@@ -1176,8 +1223,8 @@ unsafe extern "system" fn hook_reg_set_value_ex_a(
     cb_data: u32,
 ) -> i32 {
     let real_fn: FnRegSetValueExA = unsafe { std::mem::transmute(load_trampoline(&REAL_REG_SET_VALUE_EX_A)) };
-    guard_detour!(
-        &IN_REG_HOOK,
+    change_key!(
+        hkey,
         unsafe { real_fn(hkey, lp_value_name, reserved, dw_type, lp_data, cb_data) },
         {
             // SAFETY: RegSetValueExA supplies `cb_data` bytes at `lp_data`.
@@ -1207,8 +1254,8 @@ unsafe extern "system" fn hook_reg_set_key_value_w(
 ) -> i32 {
     let real_fn: FnRegSetKeyValueW =
         unsafe { std::mem::transmute(load_trampoline(&REAL_REG_SET_KEY_VALUE_W)) };
-    guard_detour!(
-        &IN_REG_HOOK,
+    change_key!(
+        hkey,
         unsafe { real_fn(hkey, lp_sub_key, lp_value_name, dw_type, lp_data, cb_data) },
         {
             // SAFETY: RegSetKeyValueW supplies `cb_data` bytes at `lp_data`.
@@ -1235,8 +1282,8 @@ unsafe extern "system" fn hook_reg_set_key_value_a(
 ) -> i32 {
     let real_fn: FnRegSetKeyValueA =
         unsafe { std::mem::transmute(load_trampoline(&REAL_REG_SET_KEY_VALUE_A)) };
-    guard_detour!(
-        &IN_REG_HOOK,
+    change_key!(
+        hkey,
         unsafe { real_fn(hkey, lp_sub_key, lp_value_name, dw_type, lp_data, cb_data) },
         {
             // SAFETY: RegSetKeyValueA supplies `cb_data` bytes at `lp_data`.
@@ -1265,8 +1312,8 @@ unsafe extern "system" fn hook_reg_set_value_w(
     cb_data: u32,
 ) -> i32 {
     let real_fn: FnRegSetValueW = unsafe { std::mem::transmute(load_trampoline(&REAL_REG_SET_VALUE_W)) };
-    guard_detour!(
-        &IN_REG_HOOK,
+    change_key!(
+        hkey,
         unsafe { real_fn(hkey, lp_sub_key, dw_type, lp_data, cb_data) },
         {
             // SAFETY: RegSetValueW supplies `cb_data` bytes at `lp_data`.
@@ -1292,8 +1339,8 @@ unsafe extern "system" fn hook_reg_set_value_a(
     cb_data: u32,
 ) -> i32 {
     let real_fn: FnRegSetValueA = unsafe { std::mem::transmute(load_trampoline(&REAL_REG_SET_VALUE_A)) };
-    guard_detour!(
-        &IN_REG_HOOK,
+    change_key!(
+        hkey,
         unsafe { real_fn(hkey, lp_sub_key, dw_type, lp_data, cb_data) },
         {
             // SAFETY: RegSetValueA supplies `cb_data` bytes at `lp_data`.
@@ -1316,7 +1363,7 @@ unsafe extern "system" fn hook_reg_set_value_a(
 unsafe extern "system" fn hook_reg_delete_value_w(hkey: HKEY, lp_value_name: *const u16) -> i32 {
     let real_fn: FnRegDeleteValueW =
         unsafe { std::mem::transmute(load_trampoline(&REAL_REG_DELETE_VALUE_W)) };
-    guard_detour!(&IN_REG_HOOK, unsafe { real_fn(hkey, lp_value_name) }, {
+    change_key!(hkey, unsafe { real_fn(hkey, lp_value_name) }, {
         delete_value_virtually("RegDeleteValueW", hkey, "", &wide_to_string(lp_value_name))
     })
 }
@@ -1324,7 +1371,7 @@ unsafe extern "system" fn hook_reg_delete_value_w(hkey: HKEY, lp_value_name: *co
 unsafe extern "system" fn hook_reg_delete_value_a(hkey: HKEY, lp_value_name: *const u8) -> i32 {
     let real_fn: FnRegDeleteValueA =
         unsafe { std::mem::transmute(load_trampoline(&REAL_REG_DELETE_VALUE_A)) };
-    guard_detour!(&IN_REG_HOOK, unsafe { real_fn(hkey, lp_value_name) }, {
+    change_key!(hkey, unsafe { real_fn(hkey, lp_value_name) }, {
         delete_value_virtually("RegDeleteValueA", hkey, "", &ansi_to_string(lp_value_name))
     })
 }
@@ -1336,18 +1383,14 @@ unsafe extern "system" fn hook_reg_delete_key_value_w(
 ) -> i32 {
     let real_fn: FnRegDeleteKeyValueW =
         unsafe { std::mem::transmute(load_trampoline(&REAL_REG_DELETE_KEY_VALUE_W)) };
-    guard_detour!(
-        &IN_REG_HOOK,
-        unsafe { real_fn(hkey, lp_sub_key, lp_value_name) },
-        {
-            delete_value_virtually(
-                "RegDeleteKeyValueW",
-                hkey,
-                &wide_to_string(lp_sub_key),
-                &wide_to_string(lp_value_name),
-            )
-        }
-    )
+    change_key!(hkey, unsafe { real_fn(hkey, lp_sub_key, lp_value_name) }, {
+        delete_value_virtually(
+            "RegDeleteKeyValueW",
+            hkey,
+            &wide_to_string(lp_sub_key),
+            &wide_to_string(lp_value_name),
+        )
+    })
 }
 
 unsafe extern "system" fn hook_reg_delete_key_value_a(
@@ -1357,18 +1400,14 @@ unsafe extern "system" fn hook_reg_delete_key_value_a(
 ) -> i32 {
     let real_fn: FnRegDeleteKeyValueA =
         unsafe { std::mem::transmute(load_trampoline(&REAL_REG_DELETE_KEY_VALUE_A)) };
-    guard_detour!(
-        &IN_REG_HOOK,
-        unsafe { real_fn(hkey, lp_sub_key, lp_value_name) },
-        {
-            delete_value_virtually(
-                "RegDeleteKeyValueA",
-                hkey,
-                &ansi_to_string(lp_sub_key),
-                &ansi_to_string(lp_value_name),
-            )
-        }
-    )
+    change_key!(hkey, unsafe { real_fn(hkey, lp_sub_key, lp_value_name) }, {
+        delete_value_virtually(
+            "RegDeleteKeyValueA",
+            hkey,
+            &ansi_to_string(lp_sub_key),
+            &ansi_to_string(lp_value_name),
+        )
+    })
 }
 
 /// Masks a key and its subtree in the overlay instead of deleting it on the host.
@@ -1388,7 +1427,7 @@ fn delete_key_virtually(api: &str, hkey: HKEY, lp_sub_key: *const u16) -> i32 {
 
 unsafe extern "system" fn hook_reg_delete_key_w(hkey: HKEY, lp_sub_key: *const u16) -> i32 {
     let real_fn: FnRegDeleteKeyW = unsafe { std::mem::transmute(load_trampoline(&REAL_REG_DELETE_KEY_W)) };
-    guard_detour!(&IN_REG_HOOK, unsafe { real_fn(hkey, lp_sub_key) }, {
+    change_key!(hkey, unsafe { real_fn(hkey, lp_sub_key) }, {
         delete_key_virtually("RegDeleteKeyW", hkey, lp_sub_key)
     })
 }
@@ -1407,8 +1446,8 @@ unsafe extern "system" fn hook_reg_delete_key_ex_w(
 ) -> i32 {
     let real_fn: FnRegDeleteKeyExW =
         unsafe { std::mem::transmute(load_trampoline(&REAL_REG_DELETE_KEY_EX_W)) };
-    guard_detour!(
-        &IN_REG_HOOK,
+    change_key!(
+        hkey,
         unsafe { real_fn(hkey, lp_sub_key, sam_desired, reserved) },
         delete_key_virtually("RegDeleteKeyExW", hkey, lp_sub_key)
     )
@@ -1419,19 +1458,36 @@ unsafe extern "system" fn hook_reg_delete_key_ex_w(
 /// host registry subtrees.
 unsafe extern "system" fn hook_reg_delete_tree_w(hkey: HKEY, lp_sub_key: *const u16) -> i32 {
     let real_fn: FnRegDeleteTreeW = unsafe { std::mem::transmute(load_trampoline(&REAL_REG_DELETE_TREE_W)) };
-    guard_detour!(&IN_REG_HOOK, unsafe { real_fn(hkey, lp_sub_key) }, {
-        let Target::Resolved { path, .. } = resolve_target(hkey, lp_sub_key) else {
-            return refuse_untracked_mutation("RegDeleteTreeW");
-        };
+    change_key!(
+        hkey,
+        unsafe { real_fn(hkey, lp_sub_key) },
+        delete_tree_virtually("RegDeleteTreeW", hkey, &wide_to_string(lp_sub_key))
+    )
+}
 
-        if get_registry_store().resolve_key(&path) == KeyResolution::Masked {
-            return ERROR_FILE_NOT_FOUND as i32;
-        }
+unsafe extern "system" fn hook_reg_delete_tree_a(hkey: HKEY, lp_sub_key: *const u8) -> i32 {
+    let real_fn: FnRegDeleteTreeA = unsafe { std::mem::transmute(load_trampoline(&REAL_REG_DELETE_TREE_A)) };
+    change_key!(
+        hkey,
+        unsafe { real_fn(hkey, lp_sub_key) },
+        delete_tree_virtually("RegDeleteTreeA", hkey, &ansi_to_string(lp_sub_key))
+    )
+}
 
-        get_registry_store().delete_tree(&path);
-        tracing::info!("RegDeleteTreeW [CoW Subtree Mask]: {path}");
-        ERROR_SUCCESS as i32
-    })
+/// With a `subkey` that key goes too; without one the key behind `hkey` stays, emptied.
+fn delete_tree_virtually(api: &str, hkey: HKEY, subkey: &str) -> i32 {
+    let Target::Resolved { path, .. } = resolve_subkey(hkey, subkey) else {
+        return refuse_untracked_mutation(api);
+    };
+    if get_registry_store().resolve_key(&path) == KeyResolution::Masked {
+        return ERROR_FILE_NOT_FOUND as i32;
+    }
+    match subkey {
+        "" => get_registry_store().delete_tree(&path),
+        _ => get_registry_store().delete_key(&path),
+    }
+    tracing::info!("{api} [CoW Subtree Mask]: {path}");
+    ERROR_SUCCESS as i32
 }
 
 unsafe extern "system" fn hook_reg_close_key(hkey: HKEY) -> i32 {
@@ -1610,16 +1666,16 @@ unsafe fn host_listing(hkey: HKEY, synthetic: bool) -> HostListing {
 }
 
 /// The key an enumeration addresses, together with its merged listing.
-struct Listing {
-    path: String,
-    view: Arc<KeyView>,
+pub(super) struct Listing {
+    pub(super) path: String,
+    pub(super) view: Arc<KeyView>,
 }
 
 /// The merged listing for an intercepted enumeration call, or the status to return instead.
 ///
 /// # Safety
 /// `hkey` must be the handle the intercepted call was made on.
-unsafe fn listing_for(hkey: HKEY) -> Result<Listing, i32> {
+pub(super) unsafe fn listing_for(hkey: HKEY) -> Result<Listing, i32> {
     let Target::Resolved { path, synthetic } = resolve_target(hkey, std::ptr::null()) else {
         return Err(UNTRACKED_FORWARD);
     };
@@ -2037,7 +2093,7 @@ pub fn init_hooks() {
         //      as a missing row instead of hiding it among a dozen near-identical call blocks -
         //      which is how RegDeleteKeyExW and RegDeleteTreeW stayed unhooked while their
         //      sibling RegDeleteKeyW was fixed.
-        let hooks: [(&str, &AtomicPtr<c_void>, *mut c_void); 29] = [
+        let hooks: [(&str, &AtomicPtr<c_void>, *mut c_void); 30] = [
             (
                 "RegOpenKeyExW",
                 &REAL_REG_OPEN_KEY_EX_W,
@@ -2082,6 +2138,11 @@ pub fn init_hooks() {
                 "RegDeleteTreeW",
                 &REAL_REG_DELETE_TREE_W,
                 hook_reg_delete_tree_w as *mut c_void,
+            ),
+            (
+                "RegDeleteTreeA",
+                &REAL_REG_DELETE_TREE_A,
+                hook_reg_delete_tree_a as *mut c_void,
             ),
             (
                 "RegEnumKeyExW",

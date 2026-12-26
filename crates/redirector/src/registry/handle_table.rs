@@ -147,6 +147,14 @@ impl VirtualHandleTable {
         }
     }
 
+    /// Whether `handle` is a key of a hive file the application loaded for itself (`RegLoadAppKey`).
+    pub(crate) fn is_of_own_hive(&self, handle: HANDLE) -> bool {
+        !handle.is_null()
+            && predefined_hive(handle).is_none()
+            && !self.entries.read().contains_key(&(handle as usize))
+            && key_name::is_of_own_hive(handle)
+    }
+
     /// Closes `handle` if the engine made it up, and tells whether it did.
     ///
     /// Why the range comes first: this runs for every handle of any kind the process closes.
