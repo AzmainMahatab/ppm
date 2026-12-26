@@ -201,7 +201,8 @@ The released version is the one `Cargo.toml` declares (`[workspace.package] vers
 binary, the tag and the source at the tag always agree:
 
 1. Commit the version bump: `chore(release): x.y.z`, then push and wait for CI.
-2. Run the **Release** workflow (`gh workflow run release.yml -f draft=true` to trial it first).
+2. Run the **Release** workflow as a draft: `gh workflow run release.yml -f draft=true`.
+3. Try the draft's archives, then publish it: `gh release edit vx.y.z --draft=false --latest`.
 
 The workflow refuses a version that is already released. It builds a full and a
 command-line archive for each architecture, smoke-tests each on its own architecture (the binary
