@@ -23,7 +23,8 @@ an id, the user's entry counts. An entry defines an application:
 * Identity: unique app id (map key; ASCII letters, digits, `.`, `_`, `-` only, because it names
   the root launcher and is written into it), display `name`, `target_dir`, `executable`. An entry
   without `executable` is a runtime other applications depend on: it cannot be started, gets no
-  launcher, and counts as installed when its folder is there.
+  launcher, and counts as installed when its folder is there. An application is started in the
+  folder of its `executable`.
 * Distribution: `version_check` (remote release endpoint) and `package` (archive type).
   Where the archive holds an installer that keeps the application in a 7-Zip archive of its own,
   `package.inner_archive` names that archive; only its content is installed.

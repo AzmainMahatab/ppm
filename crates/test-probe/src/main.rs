@@ -23,6 +23,13 @@ fn main() {
 
     if args.iter().any(|a| a == "--echo-args") {
         println!("[ARGS_ECHO] {:?}", &args[1..]);
+        match env::current_dir() {
+            Ok(folder) => println!("[STARTED_IN] {}", folder.display()),
+            Err(error) => {
+                eprintln!("[FAIL] the folder it was started in: {error}");
+                std::process::exit(1);
+            }
+        }
         std::process::exit(0);
     }
 

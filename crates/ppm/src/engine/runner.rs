@@ -103,14 +103,12 @@ pub fn start_app(
     let active = ActiveProfile::read(root)?;
     let manifests = AppList::read(root)?.manifests;
 
-    // 1. Resolve executable and target directory
+    // 1. Resolve the program
     let resolved = if is_direct_executable_path(app_name_or_path) {
         let raw_path = Path::new(app_name_or_path);
         let exe = resolve_executable_path(root, raw_path);
-        let dir = exe.parent().unwrap_or(root).to_path_buf();
         ResolvedApp {
             exe_path: exe,
-            app_dir: dir,
             env: BTreeMap::new(),
             default_args: Vec::new(),
             administrator: false,
@@ -122,7 +120,6 @@ pub fn start_app(
 
     let ResolvedApp {
         exe_path,
-        app_dir,
         env: app_env,
         default_args,
         administrator,
@@ -181,7 +178,6 @@ pub fn start_app(
     let engine_lib_dir = PortableLayout::new(root).engine_lib_dir();
     launch_injected(
         &exe_path,
-        &app_dir,
         &final_args,
         &engine_lib_dir,
         &child_environment,
@@ -289,7 +285,6 @@ fn start_through_administrator(
 
 struct ResolvedApp {
     exe_path: std::path::PathBuf,
-    app_dir: std::path::PathBuf,
     env: BTreeMap<String, String>,
     default_args: Vec<String>,
     administrator: bool,
@@ -380,7 +375,6 @@ fn resolve_managed_app(
 
     Ok(ResolvedApp {
         exe_path,
-        app_dir: app_def.app_dir_for_arch(root, effective_arch),
         env: app_def.env.clone().unwrap_or_default(),
         default_args: app_def.default_args.clone().unwrap_or_default(),
         administrator: app_def.administrator,
@@ -455,6 +449,10 @@ impl StartedApp {
 /// opened from a shortcut carries that shortcut's name and window state - and are not the
 /// application's.
 ///
+/// It starts in the folder of its program, as from a shortcut Windows makes: some applications
+/// look for their files from there.
+/// Ex: OBS Studio's `bin/64bit/obs64.exe` reads `../../data`.
+///
 /// # Why the process is created suspended and injected afterwards
 /// Which engine build an application needs depends on the machine it runs as - an x86 tool, or
 /// an x64 application emulated on an ARM64 host - and only the created process can say which.
@@ -463,7 +461,6 @@ impl StartedApp {
 /// the real registry and profile while `ppm run` reported success (ADR-006).
 fn launch_injected(
     exe_path: &Path,
-    work_dir: &Path,
     args: &[String],
     engine_lib_dir: &Path,
     environment: &[(String, String)],
@@ -484,7 +481,10 @@ fn launch_injected(
         .encode_wide()
         .chain(std::iter::once(0))
         .collect();
-    let work_dir_wide: Vec<u16> = work_dir
+    let program_folder = exe_path
+        .parent()
+        .with_context(|| format!("'{}' is not the path of a program", exe_path.display()))?;
+    let work_dir_wide: Vec<u16> = program_folder
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))

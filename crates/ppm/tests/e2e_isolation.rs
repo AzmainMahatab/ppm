@@ -721,6 +721,34 @@ fn test_e2e_cross_directory_invocation() {
     );
 }
 
+/// Some applications look for their files from the folder they are started in, and a shortcut
+/// Windows makes starts them in their program's.
+#[test]
+#[cfg(windows)]
+fn an_application_starts_in_the_folder_of_its_program() {
+    let env = TestEnvironment::new();
+    let program = env.deploy_binary("TestProbe/bin", "test-probe.exe");
+    env.write_manifest(&SINGLE_PROBE_MANIFEST.replace("\"test-probe.exe\"", "\"bin/test-probe.exe\""));
+
+    let output = Command::new(env.root().join("ppm.exe"))
+        .args(["run", "test-probe", "--echo-args"])
+        .current_dir(env.root())
+        .env("PPM_ROOT", env.root())
+        .output()
+        .expect("ppm run");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let started_in = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("[STARTED_IN] "))
+        .unwrap_or_else(|| panic!("{stdout}\n{}", String::from_utf8_lossy(&output.stderr)));
+    let real = |folder: &Path| fs::canonicalize(folder).expect("an existing folder");
+    assert_eq!(
+        real(Path::new(started_in)),
+        real(program.parent().expect("its folder"))
+    );
+}
+
 /// The root launch obeys the same fail-fast injection contract as a spawned child (ADR-006):
 /// without the engine deployed, `ppm run` must refuse rather than start the application
 /// unisolated, where it would write to the real registry and the real user profile while
