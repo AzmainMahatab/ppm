@@ -40,6 +40,8 @@ application's `env` and the `global_env` of the runtimes the profile uses, with
   Every profile has its own launchers, such as `firefox@work.bat`.
 * **Applications find each other**: a portable Git, shell or runtime is found by the other applications of
   its profile, and by no other profile. The profile can prefer one, use the PC's, or turn a command off.
+* **Links and files stay in the profile**: a link or file an application opens goes to the application of its
+  profile that offers its URL scheme or file extension, whatever the PC's default is, with the same choices.
 
 The window uses the default profile.
 

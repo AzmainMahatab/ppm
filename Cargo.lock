@@ -6755,6 +6755,7 @@ name = "redirector"
 version = "0.3.0"
 dependencies = [
  "aes-gcm",
+ "command-shim",
  "hex",
  "injection",
  "parking_lot 0.13.0",

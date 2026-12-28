@@ -47,6 +47,11 @@ impl ProfileFolder {
     pub fn commands(&self) -> PathBuf {
         self.system().join("bin")
     }
+
+    /// What opens the links and files of the profile's applications.
+    pub fn openers(&self) -> PathBuf {
+        self.system().join("open")
+    }
 }
 
 /// Variables, in upper case, that name the host user's own folders and have no portable

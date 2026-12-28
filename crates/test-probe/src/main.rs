@@ -3,6 +3,7 @@
 //! Each module in `suites/` verifies one isolation boundary contract live, under
 //! full redirector injection. Exit codes 1-6 identify the failing suite.
 
+mod open;
 mod single_instance;
 mod suites;
 mod support;
@@ -22,7 +23,33 @@ fn main() {
         std::process::exit(0);
     }
 
-    // First, because what follows are arguments of the other program.
+    if let [_, option, file, rest @ ..] = args.as_slice()
+        && option == "--note"
+    {
+        match open::note(file, rest) {
+            Ok(code) => std::process::exit(code),
+            Err(error) => {
+                eprintln!("[FAIL] cannot write '{file}': {error}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    if let [_, option, function, target] = args.as_slice()
+        && option == "--open"
+    {
+        println!("[OPENED] {:?}", open::open(function, target));
+        std::process::exit(0);
+    }
+
+    if let [_, option, target] = args.as_slice()
+        && option == "--who-opens"
+    {
+        println!("[OPENS] {:?}", open::command_of(target));
+        std::process::exit(0);
+    }
+
+    // Before the others, because what follows are arguments of the other program.
     if let [_, option, program, rest @ ..] = args.as_slice()
         && option == "--run"
     {

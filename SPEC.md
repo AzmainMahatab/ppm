@@ -34,6 +34,8 @@ an id, the user's entry counts. An entry defines an application:
 * Optional `administrator` (default `false`): start the application as administrator (3.5).
 * Optional `provides.commands`: the commands other applications of a profile may start, by name without
   `.exe`, and the `.exe` inside `target_dir` that each one is. Ex: `{ "git": "cmd/git.exe" }`.
+* Optional `provides.opens`: the links and files `executable` opens for other applications of a profile, as URL
+  schemes and file extensions. Ex: `["https", ".pdf"]`. It gets `default_args` and then the link or full path.
 
 `ppm schema` regenerates the JSON Schemas via `schemars`; `ppm validate` checks both lists
 together, and the profiles (2.3) against them.
@@ -78,10 +80,11 @@ application saves belongs to the profile it runs in.
       "badge": { "color": "#2563eb", "label": "W" }, // optional; or { "icon": "rel/path.ico" } (.ico, .png)
       "apps": ["vscode", "firefox"],
       "env": { "GIT_AUTHOR_EMAIL": "me@company.com" }, // optional; 3.4
-      "use": {                         // optional; who answers a command
+      "use": {                         // optional; who answers a command and opens a link or file
         "prefer": ["git"],             // optional; app ids, and "host" for the PC's programs
         "fallback": "host",            // host (default) | none
-        "commands": { "ssh": "host" }  // optional; an app id | host | none
+        "commands": { "ssh": "host" }, // optional; an app id | host | none
+        "opens": { ".pdf": "firefox", "mailto": "host" } // optional; an app id | host | none
       }
     }
   }
@@ -98,7 +101,8 @@ application saves belongs to the profile it runs in.
   3. the application that offers it. Of several, the first by id; `ppm validate` names them.
 
   For a command nobody offers, `use.fallback` decides: `host` leaves the PC's programs on `PATH`, `none` only what lies in Windows' own folder. A program of the PC started this way runs in the profile. A command set to `none` fails with exit code 127 and says that the profile turned it off, and so does one whose chosen application is not installed. `ppm validate` fails for an application in `use` that the profile does not have or that does not offer the command.
-- The commands are brought up to date when an application of the profile starts.
+- **Links and files** (ADR-018). What an application opens with the shell goes to the application of its profile that offers the URL scheme or file extension (`provides.opens`, 2), decided in the same order, with `use.opens` in the place of `use.commands`. The PC's own choice, also one its user made, does not count then. For what nobody offers, `"fallback": "host"` leaves the choice to the PC, and `none` allows only programs and Store apps in Windows' own folder (Ex: the Settings) and programs in the root. What is set to `none`, or whose chosen application is not installed, is answered as something no program is registered for (`ERROR_NO_ASSOCIATION`), and the engine's log says why. An application that asks Windows with `AssocQueryStringW` which program opens something is told the same. A program itself (`.exe`, `.com`, `.bat`, `.cmd`) and a folder are never directed.
+- Both are brought up to date when an application of the profile starts.
 - `install` adds what was asked for to the profile, not the dependencies. `uninstall` takes the application out of every profile once no copy is left; `uninstall -p` takes it out of one, and removes the program when no other profile uses it. None of them touches `Profiles/`.
 - The root has a launcher for each installed application of each profile: `<app>.bat` starts it in the default profile, `<app>@<profile>.bat` in another.
 - An application can run in several profiles at the same time. The engine in each process creates an event named `Local\PPM.Portable.<root-hash>.<profile-hash>.running.<process id>` (3.1), by which `ppm` tells them apart.
@@ -247,6 +251,8 @@ does not contain can have a gap that is not listed.
 | Notifications | Windows keeps an entry with the application's identity under `PushNotifications\Backup` in the host's registry. | A Windows service writes it. It holds no content of the notification. |
 | Programs looked for in a fixed folder (Ex: VS Code and `C:\Program Files\Git`) | The application starts the PC's program, in the profile, although an application of the profile offers the command. | It does not ask for the command ([R66](docs/roadmap/R66.md)). |
 | Commands that Windows has in `System32` (`curl`, `tar`), started by a program and not from a shell | `CreateProcess` looks in `System32` before `PATH`, so the one of Windows answers. | That order is Windows' own (ADR-017). |
+| Links and files opened as an item or menu command of the shell, or through a shortcut (`.lnk`, `.url`) | The PC's program opens them, in the profile. | Such a request names no file or link to the engine ([ADR-018](docs/adr/018-open-links-in-the-call.md)). |
+| An application that asks whether it is the default (`IApplicationAssociationRegistration`) | It is told the PC's choice. | The answer is the name of a class the application registered, and a portable one has none. It does not change what opens ([ADR-018](docs/adr/018-open-links-in-the-call.md)). |
 
 **Not verified**
 
@@ -271,6 +277,7 @@ Apps/<arch>/<target>/    installed binaries
 Profiles/<id>/Home/      the applications' user profile
 Profiles/<id>/system/    registry.jsonl (op journal), credentials.json, keys.json, secrets.key, *.lock (their locks)
 Profiles/<id>/system/bin/  the profile's commands (2.3), and commands.json with what each one starts
+Profiles/<id>/system/open/ what opens the profile's links and files (2.3): opens.json, and a program for each application
 ```
 
 ## 5. Probe & Exit-Code Contract

@@ -244,6 +244,14 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "opens": {
+          "description": "The links and files `executable` opens: URL schemes such as `https`, and file extensions such\nas `.pdf`. It is given the link or path after `default_args`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
         }
       },
       "additionalProperties": false

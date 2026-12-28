@@ -1,4 +1,4 @@
-//! Which application of a profile answers when another one asks for a command.
+//! Which application of a profile answers when another one asks for a command, or opens a link or file.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,11 +28,58 @@ pub struct Provides {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(with = "BTreeMap<String, String>")]
     pub commands: BTreeMap<CommandName, CommandProgram>,
+    /// The links and files `executable` opens: URL schemes such as `https`, and file extensions such
+    /// as `.pdf`. It is given the link or path after `default_args`.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[schemars(with = "BTreeSet<String>")]
+    pub opens: BTreeSet<OpenTarget>,
 }
 
 impl Provides {
     pub(crate) fn is_empty(&self) -> bool {
-        self.commands.is_empty()
+        *self == Self::default()
+    }
+}
+
+/// Something applications of a profile offer each other: a [`CommandName`] or an [`OpenTarget`].
+pub trait Offer: Ord + Sized + 'static {
+    /// Where a profile chooses who answers.
+    const PLACE: &'static str;
+
+    fn as_str(&self) -> &str;
+    fn offered_by(app: &AppDefinition) -> impl Iterator<Item = &Self>;
+    fn choices(wiring: &Use) -> &BTreeMap<Self, String>;
+}
+
+impl Offer for CommandName {
+    const PLACE: &'static str = "use.commands";
+
+    fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn offered_by(app: &AppDefinition) -> impl Iterator<Item = &Self> {
+        app.provides.commands.keys()
+    }
+
+    fn choices(wiring: &Use) -> &BTreeMap<Self, String> {
+        &wiring.commands
+    }
+}
+
+impl Offer for OpenTarget {
+    const PLACE: &'static str = "use.opens";
+
+    fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn offered_by(app: &AppDefinition) -> impl Iterator<Item = &Self> {
+        app.provides.opens.iter()
+    }
+
+    fn choices(wiring: &Use) -> &BTreeMap<Self, String> {
+        &wiring.opens
     }
 }
 
@@ -52,6 +99,11 @@ pub struct Use {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(with = "BTreeMap<String, String>")]
     pub commands: BTreeMap<CommandName, String>,
+    /// Who opens links of one URL scheme (`https`) or files of one extension (`.pdf`), with the same
+    /// choices as for a command.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(with = "BTreeMap<String, String>")]
+    pub opens: BTreeMap<OpenTarget, String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -75,12 +127,6 @@ impl Fallback {
 #[serde(try_from = "String", into = "String")]
 pub struct CommandName(String);
 
-impl CommandName {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
 impl TryFrom<String> for CommandName {
     type Error = anyhow::Error;
 
@@ -98,6 +144,48 @@ impl TryFrom<String> for CommandName {
 impl From<CommandName> for String {
     fn from(name: CommandName) -> Self {
         name.0
+    }
+}
+
+/// A URL scheme such as `https`, or a file extension with its dot, in lower case.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct OpenTarget(String);
+
+impl TryFrom<String> for OpenTarget {
+    type Error = anyhow::Error;
+
+    fn try_from(target: String) -> Result<Self> {
+        let target = target.to_lowercase();
+        let is_valid = match target.strip_prefix('.') {
+            Some(extension) => {
+                !extension.is_empty()
+                    && extension
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'+'))
+            }
+            // RFC 3986, 3.1. One letter would be a drive, and a `file:` link counts by its extension.
+            None => {
+                target.len() > 1
+                    && target != "file"
+                    && target.starts_with(|first: char| first.is_ascii_lowercase())
+                    && target
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+            }
+        };
+        // What runs a program is not opened by another one.
+        const PROGRAMS: [&str; 4] = [".exe", ".com", ".bat", ".cmd"];
+        if !is_valid || PROGRAMS.contains(&target.as_str()) {
+            bail!("'{target}' is neither a URL scheme such as 'https' nor a file extension such as '.pdf'");
+        }
+        Ok(Self(target))
+    }
+}
+
+impl From<OpenTarget> for String {
+    fn from(target: OpenTarget) -> Self {
+        target.0
     }
 }
 
@@ -138,7 +226,7 @@ impl From<CommandProgram> for String {
     }
 }
 
-/// Who answers a command.
+/// Who answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target<'a> {
     App(&'a str),
@@ -159,39 +247,38 @@ impl<'a> Target<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding<'a> {
     pub target: Target<'a>,
-    /// All applications that offer the command, when the profile left the choice between several
+    /// All applications that offer it, when the profile left the choice between several
     /// to chance.
     pub undecided: Vec<&'a str>,
 }
 
-/// Who answers each command that an application of the profile offers or the profile names. For all
+/// Who answers each command, or opens each link and file, that an application of the profile offers
+/// or the profile names. For all
 /// others, `use.fallback` holds.
 ///
 /// What the profile's applications depend on belongs to the profile too. `is_usable` leaves out
 /// applications that cannot answer, such as ones that are not installed.
-pub fn command_bindings<'a>(
+pub fn bindings<'a, T: Offer>(
     profile: &'a Profile,
     manifests: &'a AppManifests,
     is_usable: impl Fn(&AppDefinition) -> bool,
-) -> BTreeMap<&'a CommandName, Binding<'a>> {
+) -> BTreeMap<&'a T, Binding<'a>> {
     // Ordered by id, so that a tie always ends the same way.
-    let mut offers: BTreeMap<&CommandName, Vec<&str>> = profile
-        .wiring
-        .commands
+    let mut offers: BTreeMap<&T, Vec<&str>> = T::choices(&profile.wiring)
         .keys()
-        .map(|command| (command, Vec::new()))
+        .map(|offer| (offer, Vec::new()))
         .collect();
     for id in manifests.with_dependencies(&profile.apps) {
         let Some(app) = manifests.apps.get(id).filter(|app| is_usable(app)) else {
             continue;
         };
-        for command in app.provides.commands.keys() {
-            offers.entry(command).or_default().push(id);
+        for offer in T::offered_by(app) {
+            offers.entry(offer).or_default().push(id);
         }
     }
     offers
         .into_iter()
-        .map(|(command, offering)| (command, profile.wiring.bind(command, offering)))
+        .map(|(offer, offering)| (offer, profile.wiring.bind(offer, offering)))
         .collect()
 }
 
@@ -200,12 +287,12 @@ impl Use {
         *self == Self::default()
     }
 
-    fn bind<'a>(&'a self, command: &CommandName, offering: Vec<&'a str>) -> Binding<'a> {
+    fn bind<'a, T: Offer>(&'a self, offer: &T, offering: Vec<&'a str>) -> Binding<'a> {
         let decided = |target| Binding {
             target,
             undecided: Vec::new(),
         };
-        if let Some(chosen) = self.commands.get(command) {
+        if let Some(chosen) = T::choices(self).get(offer) {
             return decided(Target::named(chosen));
         }
         let preferred = self
@@ -231,20 +318,30 @@ impl Use {
             .iter()
             .filter(|name| *name != HOST && !used.contains(name.as_str()))
             .map(|name| format!("'{name}' in 'use.prefer' is not an application of the profile"));
-        let chosen = self.commands.iter().filter_map(|(command, name)| {
+        preferred
+            .chain(self.empty_choices::<CommandName>(manifests, used))
+            .chain(self.empty_choices::<OpenTarget>(manifests, used))
+            .collect()
+    }
+
+    fn empty_choices<T: Offer>(
+        &self,
+        manifests: &AppManifests,
+        used: &BTreeSet<&str>,
+    ) -> impl Iterator<Item = String> {
+        T::choices(self).iter().filter_map(|(offer, name)| {
             let Target::App(id) = Target::named(name) else {
                 return None;
             };
-            let place = format!("'{id}' for '{}' in 'use.commands'", command.as_str());
+            let place = format!("'{id}' for '{}' in '{}'", offer.as_str(), T::PLACE);
             if !used.contains(id) {
                 return Some(format!("{place} is not an application of the profile"));
             }
             // One this `ppm` is too old to understand is reported by the list of applications.
             let app = manifests.apps.get(id)?;
-            (!app.provides.commands.contains_key(command))
-                .then(|| format!("{place} does not offer this command"))
-        });
-        preferred.chain(chosen).collect()
+            let is_offered = T::offered_by(app).any(|offered| offered == offer);
+            (!is_offered).then(|| format!("{place} does not offer this"))
+        })
     }
 }
 
@@ -280,7 +377,7 @@ mod tests {
     fn answer(apps: &[&str], choices: Value, command: &str) -> Option<(String, usize)> {
         let (manifests, profile) = (manifests(), profile(apps, choices));
         let name = CommandName::try_from(command.to_string()).expect("a name");
-        let bindings = command_bindings(&profile, &manifests, |_| true);
+        let bindings = bindings::<CommandName>(&profile, &manifests, |_| true);
         let binding = bindings.get(&name)?;
         let target = match binding.target {
             Target::App(id) => id.to_string(),
@@ -328,7 +425,7 @@ mod tests {
     #[test]
     fn an_application_that_is_not_installed_answers_nothing() {
         let (manifests, profile) = (manifests(), profile(&["git"], json!({})));
-        assert!(command_bindings(&profile, &manifests, |_| false).is_empty());
+        assert!(bindings::<CommandName>(&profile, &manifests, |_| false).is_empty());
     }
 
     #[test]
@@ -350,6 +447,55 @@ mod tests {
             .zip(["use.prefer", "'git' for 'code'", "'openssh' for 'ssh'"])
         {
             assert!(problem.contains(named), "{problem}");
+        }
+    }
+
+    #[test]
+    fn links_and_files_are_offered_and_chosen_like_commands() {
+        let entry = |opens: Value| {
+            json!({
+                "name": "N", "target_dir": "D", "executable": "n.exe", "provides": {"opens": opens},
+                "version_check": {"type": "github_release", "repo": "o/r"}, "package": {"type": "zip"}
+            })
+        };
+        let manifests: AppManifests = serde_json::from_value(json!({"apps": {
+            "browser": entry(json!(["HTTPS", ".html", ".pdf"])),
+            "reader": entry(json!([".PDF"]))
+        }}))
+        .expect("apps");
+        let profile = profile(
+            &["browser", "reader"],
+            json!({"opens": {".Pdf": "reader", "mailto": "host", "https": "reader"}}),
+        );
+
+        let targets: Vec<(&str, Target<'_>)> = bindings::<OpenTarget>(&profile, &manifests, |_| true)
+            .into_iter()
+            .map(|(target, binding)| (target.as_str(), binding.target))
+            .collect();
+
+        assert_eq!(
+            targets,
+            [
+                (".html", Target::App("browser")),
+                (".pdf", Target::App("reader")),
+                ("https", Target::App("reader")),
+                ("mailto", Target::Host),
+            ]
+        );
+        let used = manifests.with_dependencies(&profile.apps);
+        assert_eq!(
+            profile.wiring.problems(&manifests, &used),
+            ["'reader' for 'https' in 'use.opens' does not offer this"]
+        );
+    }
+
+    #[test]
+    fn what_is_neither_a_link_nor_a_file_type_does_not_load() {
+        for target in ["", ".", "c", "file", "https:", "pdf/x", ".a b", ".exe", "1a"] {
+            assert!(
+                OpenTarget::try_from(target.to_string()).is_err(),
+                "'{target}' was accepted"
+            );
         }
     }
 

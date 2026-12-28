@@ -14,10 +14,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::core::app_list::{AppList, replace_json};
-use crate::core::config::is_valid_app_id;
+use crate::core::config::{AppManifests, is_valid_app_id};
 use crate::core::layout::PortableLayout;
 use crate::core::relpath::RelativePath;
-use crate::core::wiring::{Target, Use, command_bindings};
+use crate::core::wiring::{CommandName, Offer, OpenTarget, Target, Use, bindings};
 
 /// The profile used where `profiles.json` names no other.
 pub const DEFAULT_PROFILE: &str = "default";
@@ -309,25 +309,20 @@ impl Profiles {
             .collect()
     }
 
-    /// Commands that several applications of a profile offer without the profile choosing one.
-    /// They work, but maybe not as the user expects.
+    /// What several applications of a profile offer without the profile choosing one. It works, but
+    /// maybe not as the user expects.
     pub fn undecided(&self, list: &AppList) -> Vec<String> {
-        let mut hints = Vec::new();
-        for (id, profile) in &self.profiles {
-            for (command, binding) in command_bindings(profile, &list.manifests, |_| true) {
-                if let Target::App(winner) = binding.target
-                    && !binding.undecided.is_empty()
-                {
-                    hints.push(format!(
-                        "Profile '{id}': {} all offer '{}', and '{winner}' is used. Put the one you want into \
-                         \"use\": {{ \"prefer\": [...] }}",
-                        binding.undecided.join(", "),
-                        command.as_str()
-                    ));
-                }
-            }
-        }
-        hints
+        self.profiles
+            .iter()
+            .flat_map(|(id, profile)| {
+                let commands = undecided_in::<CommandName>(profile, &list.manifests);
+                let opens = undecided_in::<OpenTarget>(profile, &list.manifests);
+                commands
+                    .into_iter()
+                    .chain(opens)
+                    .map(move |hint| format!("Profile '{id}': {hint}"))
+            })
+            .collect()
     }
 }
 
@@ -364,6 +359,23 @@ impl Badge {
         });
         (!is_supported).then(|| format!("the badge's icon '{icon}' is not an .ico or .png file"))
     }
+}
+
+fn undecided_in<T: Offer>(profile: &Profile, manifests: &AppManifests) -> Vec<String> {
+    bindings::<T>(profile, manifests, |_| true)
+        .into_iter()
+        .filter(|(_, binding)| !binding.undecided.is_empty())
+        .filter_map(|(offer, binding)| {
+            let Target::App(winner) = binding.target else {
+                return None;
+            };
+            Some(format!(
+                "{} all offer '{}', and '{winner}' is used. Put the one you want into \"use\": {{ \"prefer\": [...] }}",
+                binding.undecided.join(", "),
+                offer.as_str()
+            ))
+        })
+        .collect()
 }
 
 #[cfg(test)]

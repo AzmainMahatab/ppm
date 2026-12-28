@@ -117,7 +117,7 @@
   - [~] R67c Runtimes in the catalog without an executable — the published `webview2` entry has no `executable`, and only `executable` decides what is a runtime. [details](docs/roadmap/R67.md#r67c-runtimes-in-the-catalog-without-an-executable) ⏸ since 2026-12-28: a `ppm` release that contains R67a
 - [~] R66 Portable applications find each other — an application running in a profile resolves commands, links and file types from the applications in that profile, with explicit overrides and host fallback. [details](docs/roadmap/R66.md#r66-portable-applications-find-each-other)
   - [x] R66a Commands within a profile — declared commands resolve through a per-profile shim directory on `PATH`, honoring `use.commands`, `use.prefer` and `use.fallback`. [details](docs/roadmap/R66.md#r66a-commands-within-a-profile)
-  - [ ] R66b Links and file types within a profile — declared URL schemes and extensions resolve inside the profile's registry overlay, honoring `use.opens`, `use.prefer` and `use.fallback`. [details](docs/roadmap/R66.md#r66b-links-and-file-types-within-a-profile)
+  - [x] R66b Links and file types within a profile — declared URL schemes and extensions open with the profile's applications, honoring `use.opens`, `use.prefer` and `use.fallback`. [details](docs/roadmap/R66.md#r66b-links-and-file-types-within-a-profile)
   - [ ] R66c Profile and wiring controls in the window — `ppm-desktop` switches profiles, edits a profile's enabled apps and badge, and views or overrides its command and open handlers. [details](docs/roadmap/R66.md#r66c-profile-and-wiring-controls-in-the-window)
 
 ## Desktop application

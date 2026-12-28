@@ -155,6 +155,13 @@
           "description": "Who answers what no application of the profile offers.",
           "$ref": "#/$defs/Fallback"
         },
+        "opens": {
+          "description": "Who opens links of one URL scheme (`https`) or files of one extension (`.pdf`), with the same\nchoices as for a command.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "prefer": {
           "description": "Applications that win over others that offer the same, the first one most. `host` stands\nfor the programs of the PC.",
           "type": "array",

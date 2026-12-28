@@ -211,6 +211,9 @@ crates/redirector/src/
 │   ├── mod.rs                      # Process module export & initialization
 │   ├── hooks.rs                    # CreateProcessW / A / AsUserW / WithTokenW / WithLogonW Detour Hooks
 │   ├── environment.rs              # Puts the engine's variables back into a child's environment
+│   ├── shell_execute.rs            # ShellExecute(Ex)W / A Detours
+│   ├── elevation.rs                # Refuses starts as administrator that would leave the engine
+│   ├── open.rs                     # Opens links and files with the profile's applications - ADR-018
 │   ├── startup_info.rs             # Takes out of a child's start information what holds only in the caller
 │   └── held.rs                     # Second check of children the application created suspended
 │
@@ -259,12 +262,12 @@ crates/ppm/src/
 │   ├── relpath.rs                  # Relative paths confined to their base directory
 │   ├── root.rs                     # Root Resolution
 │   ├── schema.rs                   # JSON Schema artifact writer
-│   ├── wiring.rs                   # provides & use: which application answers a command - ADR-017
+│   ├── wiring.rs                   # provides & use: who answers a command or opens a link or file - ADR-017, ADR-018
 │   └── assets.rs                   # Embedded per-machine engine builds
 │
 ├── engine/                         # Engine Domain
 │   ├── mod.rs
-│   ├── commands.rs                 # The profile's commands on PATH - ADR-017
+│   ├── commands.rs                 # The profile's commands on PATH, and what opens links and files - ADR-017, ADR-018
 │   ├── init.rs                     # Workspace Scaffolding (.ppm/, Apps/, the default profile)
 │   ├── profiles.rs                 # Enables and disables applications; moves an older root over - ADR-015
 │   ├── runner.rs                   # Process Execution & Win32 Argument Quoting

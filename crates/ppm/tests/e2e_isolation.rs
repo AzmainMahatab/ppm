@@ -649,6 +649,91 @@ fn applications_find_the_commands_of_their_own_profile() {
     );
 }
 
+/// The scheme is one no PC has a program for, and `.html` one that every PC has.
+#[test]
+fn applications_open_links_and_files_with_the_ones_of_their_profile() {
+    let env = TestEnvironment::new();
+    env.deploy_binary("Caller", "caller.exe");
+    env.deploy_binary("Reader", "reader.exe");
+    let entry = |folder: &str, program: &str| {
+        serde_json::json!({
+            "name": "N", "target_dir": folder, "executable": program,
+            "version_check": { "type": "github_release", "repo": "owner/repo" }, "package": { "type": "zip" }
+        })
+    };
+    let mut reader = entry("Reader", "reader.exe");
+    reader["default_args"] = serde_json::json!(["--note", "{home}/opened.txt", "two words"]);
+    reader["provides"] = serde_json::json!({ "opens": ["ppm-test", ".html"] });
+    env.write_manifest(
+        &serde_json::json!({ "apps": { "caller": entry("Caller", "caller.exe"), "reader": reader } })
+            .to_string(),
+    );
+    let both = serde_json::json!(["caller", "reader"]);
+    env.write_profiles(&serde_json::json!({
+        "default": "work",
+        "profiles": {
+            "work": { "apps": both },
+            "without": { "apps": ["caller"] },
+            "off": { "apps": both, "use": { "opens": { "ppm-test": "none", ".html": "none" } } },
+            "strict": { "apps": ["caller"], "use": { "fallback": "none" } },
+        }
+    }));
+    let call = |profile: &str, arguments: &[&str]| {
+        let mut command = Command::new(env.root().join("ppm.exe"));
+        command
+            .args(["run", "-p", profile, "caller"])
+            .args(arguments)
+            .current_dir(env.root())
+            .env("PPM_ROOT", env.root());
+        let output = env.output_within_limit(command, "caller");
+        String::from_utf8_lossy(&output.stdout).trim_end().to_string()
+    };
+    let page = env.root().join("a page.html");
+    fs::write(&page, "").expect("a page");
+    let page = page.to_str().expect("a temporary folder with a Unicode name");
+    let noted = env.profile("work").join("Home").join("opened.txt");
+
+    for (function, code) in [
+        ("ShellExecuteExW", 7),
+        ("ShellExecuteExA", 7),
+        ("ShellExecuteW", 0),
+        ("ShellExecuteA", 0),
+    ] {
+        for target in ["ppm-test:a b?c=\u{22}d", page] {
+            let said = call("work", &["--open", function, target]);
+            assert_eq!(said, format!("[OPENED] Ok({code})"), "{function} {target}");
+            // Two of the functions do not tell which program they started, so nothing else can be waited for.
+            let deadline = std::time::Instant::now() + Duration::from_secs(20);
+            while !noted.exists() && std::time::Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let note = fs::read_to_string(&noted).expect("the reader was started");
+            fs::remove_file(&noted).expect("the note can be removed");
+            let received = target.replace('"', "%22");
+            assert_eq!(
+                note,
+                format!("reader {:?}", ["two words", received.as_str()]),
+                "{function}"
+            );
+        }
+    }
+
+    // ERROR_NO_ASSOCIATION, from the function and as an HRESULT.
+    for target in ["ppm-test:a", page] {
+        let said = call("off", &["--open", "ShellExecuteExW", target]);
+        assert_eq!(said, "[OPENED] Err(\"error 1155\")", "{target}");
+    }
+    // The PC's browser is none of Windows' own programs.
+    let said = call("strict", &["--open", "ShellExecuteExW", page]);
+    assert_eq!(said, "[OPENED] Err(\"error 1155\")");
+    assert!(call("work", &["--who-opens", ".html"]).contains(r"system\\open\\reader.exe"));
+    assert_eq!(
+        call("off", &["--who-opens", ".html"]),
+        "[OPENS] Err(\"0x80070483\")"
+    );
+    assert!(!call("without", &["--who-opens", ".html"]).contains("reader.exe"));
+}
+
 /// Microsoft Teams finds its running instance by a mutex and talks to it through a pipe, both with
 /// fixed names.
 #[test]

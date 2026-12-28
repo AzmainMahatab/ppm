@@ -7,7 +7,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use command_shim::{Action, CommandTable, TABLE_FILE};
+use command_shim::{Action, CommandTable, OPEN_TABLE_FILE, OpenTable, TABLE_FILE};
+use serde::de::DeserializeOwned;
 
 use crate::core::app_list::replace_json;
 use crate::core::wiring::Fallback;
@@ -22,7 +23,7 @@ const SHIM: &[u8] = include_bytes!(env!("CARGO_BIN_FILE_COMMAND_SHIM_command-shi
 pub(super) fn write_commands(folder: &Path, table: &CommandTable) -> Result<()> {
     fs::create_dir_all(folder).with_context(|| format!("Failed to create '{}'", folder.display()))?;
     let table_file = folder.join(TABLE_FILE);
-    if read_table(&table_file)?.as_ref() != Some(table) {
+    if read_table::<CommandTable>(&table_file)?.as_ref() != Some(table) {
         replace_json(&table_file, table)?;
     }
     for (name, action) in &table.0 {
@@ -31,8 +32,19 @@ pub(super) fn write_commands(folder: &Path, table: &CommandTable) -> Result<()> 
     remove_others(folder, table)
 }
 
+/// Makes what opens links and files that of `table`; `programs` has a command for each application
+/// `table` starts.
+pub(super) fn write_openers(folder: &Path, table: &OpenTable, programs: &CommandTable) -> Result<()> {
+    write_commands(folder, programs)?;
+    let table_file = folder.join(OPEN_TABLE_FILE);
+    if read_table::<OpenTable>(&table_file)?.as_ref() != Some(table) {
+        replace_json(&table_file, table)?;
+    }
+    Ok(())
+}
+
 /// The table that is there, or `None` for one that is missing or damaged and has to be written.
-fn read_table(file: &Path) -> Result<Option<CommandTable>> {
+fn read_table<T: DeserializeOwned>(file: &Path) -> Result<Option<T>> {
     Ok(read_if_there(file)?.and_then(|content| serde_json::from_slice(&content).ok()))
 }
 

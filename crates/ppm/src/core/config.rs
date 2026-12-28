@@ -291,6 +291,10 @@ impl AppManifests {
                 );
             }
 
+            if !app.provides.opens.is_empty() && app.executable.is_none() {
+                anyhow::bail!("App '{app_id}' says what it opens, but has no 'executable' to open it with");
+            }
+
             for dependency in app.dependencies.iter().flatten() {
                 if !self.apps.contains_key(dependency) {
                     anyhow::bail!(

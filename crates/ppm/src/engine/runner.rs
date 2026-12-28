@@ -1,16 +1,16 @@
 use crate::core::app_list::AppList;
 use crate::core::arch::CpuArch;
-use crate::core::config::AppManifests;
+use crate::core::config::{AppDefinition, AppManifests};
 use crate::core::layout::PortableLayout;
 use crate::core::profiles::{Profile, ProfileId, Profiles};
-use crate::core::wiring::{Target, command_bindings};
-use crate::engine::commands::{SearchPath, own_variables, write_commands};
+use crate::core::wiring::{CommandName, Fallback, Offer, OpenTarget, Target, bindings};
+use crate::engine::commands::{SearchPath, own_variables, write_commands, write_openers};
 use crate::engine::launcher::LaunchStyle;
 use crate::engine::profiles;
 use crate::engine::rights::{self, ConsoleWindow, OrdinaryUser, RUN_WITHOUT_ASKING};
 use crate::package::pe_info::is_console_executable;
 use anyhow::{Context, Result, bail};
-use command_shim::{Action, CommandTable};
+use command_shim::{Action, CommandTable, Handler, OpenTable};
 use portable_profile::{
     BADGE_VARIABLE, HOST_FOLDER_VARIABLES, PROFILE_DIR_VARIABLE, PROFILE_VARIABLE, PortableProfile,
     ProfileFolder, ROOT_VARIABLE,
@@ -21,7 +21,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Tells the engine which application a process belongs to.
@@ -159,10 +159,15 @@ pub fn start_app(
         false => None,
     };
 
-    write_commands(
-        &active.folder.commands(),
-        &command_table(root, &manifests, &active, host_arch)?,
-    )?;
+    let offers = ProfileOffers {
+        root,
+        manifests: &manifests,
+        active: &active,
+        host: host_arch,
+    };
+    write_commands(&active.folder.commands(), &offers.commands()?)?;
+    let openers = offers.openers()?;
+    write_openers(&active.folder.openers(), &openers.table, &openers.programs)?;
     let templates = Templates::new(root, &active.folder, run_arch);
     let mut overrides = Vec::new();
     if !administrator {
@@ -218,50 +223,136 @@ impl ActiveProfile {
     }
 }
 
-/// What each command of the profile does.
-fn command_table(
-    root: &Path,
-    manifests: &AppManifests,
-    active: &ActiveProfile,
+/// What the applications of a profile offer each other, with the programs behind it.
+struct ProfileOffers<'a> {
+    root: &'a Path,
+    manifests: &'a AppManifests,
+    active: &'a ActiveProfile,
     host: CpuArch,
-) -> Result<CommandTable> {
-    let mut table = BTreeMap::new();
-    let bindings = command_bindings(&active.profile, manifests, |app| {
-        app.installed_arch_for(root, host).is_some()
-    });
-    for (command, binding) in bindings {
-        let action = match binding.target {
-            // Without a program of its own the name leads to the PC's.
-            Target::Host => continue,
-            Target::Nobody => Action::Refuse(format!("is turned off in the profile '{}'", active.id)),
-            Target::App(id) => {
-                let found = manifests.apps.get(id).and_then(|app| {
-                    let arch = app.installed_arch_for(root, host)?;
-                    let program = app.provides.commands.get(command)?;
-                    let program = app.app_dir_for_arch(root, arch).join(program.path());
-                    program.is_file().then_some((app, arch, program))
-                });
-                match found {
-                    None => Action::Refuse(format!(
-                        "comes from '{id}' in the profile '{}', where it was not found. 'ppm install -p {} {id}' \
-                         may bring it back, and 'ppm validate' tells whether it is chosen by mistake",
-                        active.id, active.id
-                    )),
-                    Some((app, arch, program)) => {
-                        let templates = Templates::new(root, &active.folder, arch);
-                        let env = app.env.clone().unwrap_or_default();
-                        let all = application_variables(root, manifests, active, &env, id, &templates)?;
-                        Action::Start {
-                            program,
-                            env: own_variables(all, &env, APP_NAME_VARIABLE),
+}
+
+/// An installed application that answers for its profile.
+struct Provider<'a> {
+    app: &'a AppDefinition,
+    arch: CpuArch,
+}
+
+struct Openers {
+    table: OpenTable,
+    /// The commands `table` starts, one for each application and named after it.
+    programs: CommandTable,
+}
+
+impl ProfileOffers<'_> {
+    fn provider(&self, id: &str) -> Option<Provider<'_>> {
+        let app = self.manifests.apps.get(id)?;
+        let arch = app.installed_arch_for(self.root, self.host)?;
+        Some(Provider { app, arch })
+    }
+
+    fn is_installed(&self, app: &AppDefinition) -> bool {
+        app.installed_arch_for(self.root, self.host).is_some()
+    }
+
+    /// What each command of the profile does.
+    fn commands(&self) -> Result<CommandTable> {
+        let mut table = BTreeMap::new();
+        for (command, binding) in
+            bindings::<CommandName>(&self.active.profile, self.manifests, |app| self.is_installed(app))
+        {
+            let action = match binding.target {
+                // Without a program of its own the name leads to the PC's.
+                Target::Host => continue,
+                Target::Nobody => Action::Refuse(self.turned_off()),
+                Target::App(id) => {
+                    let found = self.provider(id).and_then(|provider| {
+                        let program = provider.app.provides.commands.get(command)?;
+                        let folder = provider.app.app_dir_for_arch(self.root, provider.arch);
+                        Some((folder.join(program.path()), provider))
+                    });
+                    match found.filter(|(program, _)| program.is_file()) {
+                        None => Action::Refuse(self.not_found(id)),
+                        Some((program, provider)) => self.start(id, program, &provider)?,
+                    }
+                }
+            };
+            table.insert(command.as_str().to_string(), action);
+        }
+        Ok(CommandTable(table))
+    }
+
+    /// Who opens which links and files.
+    fn openers(&self) -> Result<Openers> {
+        let mut programs = BTreeMap::new();
+        let mut targets = BTreeMap::new();
+        for (target, binding) in
+            bindings::<OpenTarget>(&self.active.profile, self.manifests, |app| self.is_installed(app))
+        {
+            let handler = match binding.target {
+                Target::Host => Handler::Host,
+                Target::Nobody => Handler::Refuse(self.turned_off()),
+                Target::App(id) => {
+                    let found = self.provider(id).and_then(|provider| {
+                        let is_offered = provider.app.provides.opens.contains(target);
+                        let program = provider.app.executable_for_arch(self.root, provider.arch)?;
+                        (is_offered && program.is_file()).then_some((program, provider))
+                    });
+                    match found {
+                        None => Handler::Refuse(self.not_found(id)),
+                        Some((program, provider)) => {
+                            // Windows ignores the case of file names, and so does the program that is copied.
+                            let name = id.to_lowercase();
+                            let arguments = self.default_arguments(&provider);
+                            programs.insert(name.clone(), self.start(id, program, &provider)?);
+                            Handler::Start {
+                                program: self.active.folder.openers().join(format!("{name}.exe")),
+                                arguments,
+                            }
                         }
                     }
                 }
-            }
-        };
-        table.insert(command.as_str().to_string(), action);
+            };
+            targets.insert(target.as_str().to_string(), handler);
+        }
+        Ok(Openers {
+            table: OpenTable {
+                targets,
+                is_strict: self.active.profile.wiring.fallback == Fallback::None,
+            },
+            programs: CommandTable(programs),
+        })
     }
-    Ok(CommandTable(table))
+
+    fn start(&self, id: &str, program: PathBuf, provider: &Provider<'_>) -> Result<Action> {
+        let templates = Templates::new(self.root, &self.active.folder, provider.arch);
+        let env = provider.app.env.clone().unwrap_or_default();
+        let all = application_variables(self.root, self.manifests, self.active, &env, id, &templates)?;
+        Ok(Action::Start {
+            program,
+            env: own_variables(all, &env, APP_NAME_VARIABLE),
+        })
+    }
+
+    fn default_arguments(&self, provider: &Provider<'_>) -> String {
+        let templates = Templates::new(self.root, &self.active.folder, provider.arch);
+        let arguments = provider.app.default_args.iter().flatten();
+        arguments
+            .map(|argument| quote_win32_arg(&templates.expand(argument)))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn turned_off(&self) -> String {
+        format!("is turned off in the profile '{}'", self.active.id)
+    }
+
+    fn not_found(&self, id: &str) -> String {
+        let profile = &self.active.id;
+        format!(
+            "comes from '{id}' in the profile '{profile}', where it was not found. 'ppm install -p {profile} {id}' \
+             may bring it back, and 'ppm validate' tells whether it is chosen by mistake"
+        )
+    }
 }
 
 /// The variables an application is started with, each once, with a `PATH` that begins with the

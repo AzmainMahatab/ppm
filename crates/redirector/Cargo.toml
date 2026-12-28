@@ -26,10 +26,12 @@ crate-type = ["cdylib"]
 [dependencies]
 injection = { path = "../injection" }
 portable-profile = { path = "../profile" }
+command-shim = { path = "../command-shim" }
 windows-sys = { workspace = true, features = [
     "Wdk_Foundation",
     "Wdk_System_Registry",
     "Win32_Foundation",
+    "Win32_Storage_Packaging_Appx",
     "Win32_Globalization",
     "Win32_System_SystemServices",
     "Win32_System_Memory",

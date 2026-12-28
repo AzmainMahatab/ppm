@@ -195,9 +195,14 @@ profile can choose differently:
 ```jsonc
 "use": {
   "prefer": ["git"], // wins where several offer the same command
-  "commands": { "ssh": "host", "gh": "none" } // the PC's ssh; gh is turned off
+  "commands": { "ssh": "host", "gh": "none" }, // the PC's ssh; gh is turned off
+  "opens": { ".pdf": "firefox", "mailto": "host" }
 }
 ```
+
+Links and files work the same way. With `"provides": { "opens": ["http", "https", ".pdf"] }` in the entry of
+Firefox, a link clicked in an application of `work` opens in the Firefox of `work`, whatever the PC's default
+browser is.
 
 `ppm run -p personal firefox`, or the launcher `firefox@personal.bat`, starts an application in another profile
 than the default one, also while it runs in that one.
