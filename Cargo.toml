@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/command-shim",
     "crates/desktop",
     "crates/ppm",
     "crates/probe-x64",

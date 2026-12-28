@@ -1,0 +1,370 @@
+//! Which application of a profile answers when another one asks for a command.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::{Result, bail};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::core::config::{AppDefinition, AppManifests, is_valid_app_id};
+use crate::core::profiles::Profile;
+use crate::core::relpath::RelativePath;
+
+/// Stand for the PC and for nothing where an application's id could be. No application may have
+/// them as its id.
+const HOST: &str = "host";
+const NONE: &str = "none";
+
+pub(crate) fn is_reserved_id(id: &str) -> bool {
+    id == HOST || id == NONE
+}
+
+/// What an application offers to the others of its profile.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Provides {
+    /// The commands others may start, by name without `.exe`, and the `.exe` inside `target_dir`
+    /// that each one is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(with = "BTreeMap<String, String>")]
+    pub commands: BTreeMap<CommandName, CommandProgram>,
+}
+
+impl Provides {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.commands.is_empty()
+    }
+}
+
+/// A profile's choices, where what its applications offer does not decide alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Use {
+    /// Applications that win over others that offer the same, the first one most. `host` stands
+    /// for the programs of the PC.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prefer: Vec<String>,
+    /// Who answers what no application of the profile offers.
+    #[serde(default, skip_serializing_if = "Fallback::is_host")]
+    pub fallback: Fallback,
+    /// Who answers one command, whatever else is chosen: an application's id, `host` for the PC's
+    /// own program, or `none` to turn the command off.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[schemars(with = "BTreeMap<String, String>")]
+    pub commands: BTreeMap<CommandName, String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Fallback {
+    /// The PC's own programs, which then run in the profile.
+    #[default]
+    Host,
+    /// Nothing but what Windows itself brings.
+    None,
+}
+
+impl Fallback {
+    fn is_host(&self) -> bool {
+        *self == Self::Host
+    }
+}
+
+/// The name of a command, without `.exe` and in lower case, because Windows ignores case.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct CommandName(String);
+
+impl CommandName {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for CommandName {
+    type Error = anyhow::Error;
+
+    fn try_from(name: String) -> Result<Self> {
+        let name = name.to_lowercase();
+        if !is_valid_app_id(&name) || name.ends_with(".exe") {
+            bail!(
+                "'{name}' is not the name of a command: use ASCII letters, digits, '.', '_' and '-', without '.exe'"
+            );
+        }
+        Ok(Self(name))
+    }
+}
+
+impl From<CommandName> for String {
+    fn from(name: CommandName) -> Self {
+        name.0
+    }
+}
+
+/// The program behind a command.
+///
+/// # Why only `.exe`
+/// The command stands on `PATH` as an `.exe`, and callers write its arguments by the rules for one.
+/// `cmd.exe` reads those of a batch file differently, and would run parts of them as commands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct CommandProgram(RelativePath);
+
+impl CommandProgram {
+    pub fn path(&self) -> &RelativePath {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for CommandProgram {
+    type Error = anyhow::Error;
+
+    fn try_from(path: String) -> Result<Self> {
+        let path = RelativePath::try_from(path)?;
+        if !path
+            .as_path()
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+        {
+            bail!("The command's program '{path}' is not an .exe file");
+        }
+        Ok(Self(path))
+    }
+}
+
+impl From<CommandProgram> for String {
+    fn from(program: CommandProgram) -> Self {
+        program.0.into()
+    }
+}
+
+/// Who answers a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target<'a> {
+    App(&'a str),
+    Host,
+    Nobody,
+}
+
+impl<'a> Target<'a> {
+    fn named(name: &'a str) -> Self {
+        match name {
+            HOST => Self::Host,
+            NONE => Self::Nobody,
+            id => Self::App(id),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Binding<'a> {
+    pub target: Target<'a>,
+    /// All applications that offer the command, when the profile left the choice between several
+    /// to chance.
+    pub undecided: Vec<&'a str>,
+}
+
+/// Who answers each command that an application of the profile offers or the profile names. For all
+/// others, `use.fallback` holds.
+///
+/// What the profile's applications depend on belongs to the profile too. `is_usable` leaves out
+/// applications that cannot answer, such as ones that are not installed.
+pub fn command_bindings<'a>(
+    profile: &'a Profile,
+    manifests: &'a AppManifests,
+    is_usable: impl Fn(&AppDefinition) -> bool,
+) -> BTreeMap<&'a CommandName, Binding<'a>> {
+    // Ordered by id, so that a tie always ends the same way.
+    let mut offers: BTreeMap<&CommandName, Vec<&str>> = profile
+        .wiring
+        .commands
+        .keys()
+        .map(|command| (command, Vec::new()))
+        .collect();
+    for id in manifests.with_dependencies(&profile.apps) {
+        let Some(app) = manifests.apps.get(id).filter(|app| is_usable(app)) else {
+            continue;
+        };
+        for command in app.provides.commands.keys() {
+            offers.entry(command).or_default().push(id);
+        }
+    }
+    offers
+        .into_iter()
+        .map(|(command, offering)| (command, profile.wiring.bind(command, offering)))
+        .collect()
+}
+
+impl Use {
+    pub(crate) fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn bind<'a>(&'a self, command: &CommandName, offering: Vec<&'a str>) -> Binding<'a> {
+        let decided = |target| Binding {
+            target,
+            undecided: Vec::new(),
+        };
+        if let Some(chosen) = self.commands.get(command) {
+            return decided(Target::named(chosen));
+        }
+        let preferred = self
+            .prefer
+            .iter()
+            .find(|name| *name == HOST || offering.contains(&name.as_str()));
+        if let Some(name) = preferred {
+            return decided(Target::named(name));
+        }
+        Binding {
+            target: Target::App(offering[0]),
+            undecided: match offering.len() {
+                1 => Vec::new(),
+                _ => offering,
+            },
+        }
+    }
+
+    /// Names that stand for nothing, given the applications of the profile.
+    pub(crate) fn problems(&self, manifests: &AppManifests, used: &BTreeSet<&str>) -> Vec<String> {
+        let preferred = self
+            .prefer
+            .iter()
+            .filter(|name| *name != HOST && !used.contains(name.as_str()))
+            .map(|name| format!("'{name}' in 'use.prefer' is not an application of the profile"));
+        let chosen = self.commands.iter().filter_map(|(command, name)| {
+            let Target::App(id) = Target::named(name) else {
+                return None;
+            };
+            let place = format!("'{id}' for '{}' in 'use.commands'", command.as_str());
+            if !used.contains(id) {
+                return Some(format!("{place} is not an application of the profile"));
+            }
+            // One this `ppm` is too old to understand is reported by the list of applications.
+            let app = manifests.apps.get(id)?;
+            (!app.provides.commands.contains_key(command))
+                .then(|| format!("{place} does not offer this command"))
+        });
+        preferred.chain(chosen).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    fn manifests() -> AppManifests {
+        let entry = |commands: Value| {
+            json!({
+                "name": "N", "target_dir": "D", "provides": {"commands": commands},
+                "version_check": {"type": "github_release", "repo": "o/r"}, "package": {"type": "zip"}
+            })
+        };
+        let mut editor = entry(json!({}));
+        editor["dependencies"] = json!(["runtime"]);
+        serde_json::from_value(json!({"apps": {
+            "editor": editor,
+            "runtime": entry(json!({"node": "node.exe"})),
+            "git": entry(json!({"Git": "cmd/git.exe", "ssh": "usr/bin/ssh.exe"})),
+            "openssh": entry(json!({"ssh": "ssh.exe"})),
+            "elsewhere": entry(json!({"other": "other.exe"}))
+        }}))
+        .expect("apps")
+    }
+
+    fn profile(apps: &[&str], choices: Value) -> Profile {
+        serde_json::from_value(json!({"apps": apps, "use": choices})).expect("profile")
+    }
+
+    /// Who answers `command`, and between how many the choice was left to chance.
+    fn answer(apps: &[&str], choices: Value, command: &str) -> Option<(String, usize)> {
+        let (manifests, profile) = (manifests(), profile(apps, choices));
+        let name = CommandName::try_from(command.to_string()).expect("a name");
+        let bindings = command_bindings(&profile, &manifests, |_| true);
+        let binding = bindings.get(&name)?;
+        let target = match binding.target {
+            Target::App(id) => id.to_string(),
+            Target::Host => "the PC".to_string(),
+            Target::Nobody => "nobody".to_string(),
+        };
+        Some((target, binding.undecided.len()))
+    }
+
+    #[test]
+    fn the_documented_order_decides_who_answers() {
+        let both = ["openssh", "git", "editor"];
+        for (choices, command, expected) in [
+            (json!({}), "git", Some(("git", 0))),
+            // Two offer it: the first by name, and the profile is told.
+            (json!({}), "ssh", Some(("git", 2))),
+            (json!({"prefer": ["openssh"]}), "ssh", Some(("openssh", 0))),
+            (
+                json!({"prefer": ["editor", "openssh"]}),
+                "ssh",
+                Some(("openssh", 0)),
+            ),
+            (json!({"prefer": ["host", "openssh"]}), "ssh", Some(("the PC", 0))),
+            (
+                json!({"prefer": ["openssh"], "commands": {"SSH": "git"}}),
+                "ssh",
+                Some(("git", 0)),
+            ),
+            (json!({"commands": {"git": "none"}}), "git", Some(("nobody", 0))),
+            (json!({"commands": {"git": "host"}}), "git", Some(("the PC", 0))),
+            // Turned off although no application offers it.
+            (json!({"commands": {"curl": "none"}}), "curl", Some(("nobody", 0))),
+            // Comes with the editor, which depends on it.
+            (json!({}), "node", Some(("runtime", 0))),
+            (json!({}), "other", None),
+        ] {
+            assert_eq!(
+                answer(&both, choices.clone(), command),
+                expected.map(|(target, undecided)| (target.to_string(), undecided)),
+                "{command} with {choices}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_application_that_is_not_installed_answers_nothing() {
+        let (manifests, profile) = (manifests(), profile(&["git"], json!({})));
+        assert!(command_bindings(&profile, &manifests, |_| false).is_empty());
+    }
+
+    #[test]
+    fn choices_that_name_nothing_are_reported() {
+        let manifests = manifests();
+        let profile = profile(
+            &["git"],
+            json!({"prefer": ["host", "openssh"], "commands": {
+                "git": "git", "ssh": "openssh", "code": "git", "curl": "none"
+            }}),
+        );
+        let used = manifests.with_dependencies(&profile.apps);
+
+        let problems = profile.wiring.problems(&manifests, &used);
+
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        for (problem, named) in problems
+            .iter()
+            .zip(["use.prefer", "'git' for 'code'", "'openssh' for 'ssh'"])
+        {
+            assert!(problem.contains(named), "{problem}");
+        }
+    }
+
+    #[test]
+    fn a_command_that_could_not_work_does_not_load() {
+        for (commands, cause) in [
+            (json!({"git.exe": "git.exe"}), "without '.exe'"),
+            (json!({r"..\git": "git.exe"}), "not the name of a command"),
+            (json!({"code": "bin/code.cmd"}), "not an .exe file"),
+            (json!({"git": "../git.exe"}), "must stay inside"),
+        ] {
+            let error = serde_json::from_value::<Provides>(json!({"commands": commands}))
+                .expect_err("a mistake")
+                .to_string();
+            assert!(error.contains(cause), "{error}");
+        }
+    }
+}

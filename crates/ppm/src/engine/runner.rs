@@ -3,11 +3,14 @@ use crate::core::arch::CpuArch;
 use crate::core::config::AppManifests;
 use crate::core::layout::PortableLayout;
 use crate::core::profiles::{Profile, ProfileId, Profiles};
+use crate::core::wiring::{Target, command_bindings};
+use crate::engine::commands::{SearchPath, own_variables, write_commands};
 use crate::engine::launcher::LaunchStyle;
 use crate::engine::profiles;
 use crate::engine::rights::{self, ConsoleWindow, OrdinaryUser, RUN_WITHOUT_ASKING};
 use crate::package::pe_info::is_console_executable;
 use anyhow::{Context, Result, bail};
+use command_shim::{Action, CommandTable};
 use portable_profile::{
     BADGE_VARIABLE, HOST_FOLDER_VARIABLES, PROFILE_DIR_VARIABLE, PROFILE_VARIABLE, PortableProfile,
     ProfileFolder, ROOT_VARIABLE,
@@ -20,6 +23,9 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::process::ExitCode;
+
+/// Tells the engine which application a process belongs to.
+const APP_NAME_VARIABLE: &str = "PPM_APP_NAME";
 
 type EnvironmentOverrides = [(String, String)];
 
@@ -153,20 +159,24 @@ pub fn start_app(
         false => None,
     };
 
+    write_commands(
+        &active.folder.commands(),
+        &command_table(root, &manifests, &active, host_arch)?,
+    )?;
     let templates = Templates::new(root, &active.folder, run_arch);
     let mut overrides = Vec::new();
     if !administrator {
         let (name, value) = RUN_WITHOUT_ASKING;
         overrides.push((name.to_string(), value.to_string()));
     }
-    overrides.extend(launch_environment(
+    overrides.extend(application_variables(
         root,
         &manifests,
         &active,
         &app_env,
         app_name_or_path,
         &templates,
-    ));
+    )?);
     let child_environment = build_child_environment(&dedup_env_last_wins(overrides));
 
     // 3. Prepare arguments
@@ -206,6 +216,85 @@ impl ActiveProfile {
             folder: PortableLayout::new(root).profile(id.as_str()),
         })
     }
+}
+
+/// What each command of the profile does.
+fn command_table(
+    root: &Path,
+    manifests: &AppManifests,
+    active: &ActiveProfile,
+    host: CpuArch,
+) -> Result<CommandTable> {
+    let mut table = BTreeMap::new();
+    let bindings = command_bindings(&active.profile, manifests, |app| {
+        app.installed_arch_for(root, host).is_some()
+    });
+    for (command, binding) in bindings {
+        let action = match binding.target {
+            // Without a program of its own the name leads to the PC's.
+            Target::Host => continue,
+            Target::Nobody => Action::Refuse(format!("is turned off in the profile '{}'", active.id)),
+            Target::App(id) => {
+                let found = manifests.apps.get(id).and_then(|app| {
+                    let arch = app.installed_arch_for(root, host)?;
+                    let program = app.provides.commands.get(command)?;
+                    let program = app.app_dir_for_arch(root, arch).join(program.path());
+                    program.is_file().then_some((app, arch, program))
+                });
+                match found {
+                    None => Action::Refuse(format!(
+                        "comes from '{id}' in the profile '{}', where it was not found. 'ppm install -p {} {id}' \
+                         may bring it back, and 'ppm validate' tells whether it is chosen by mistake",
+                        active.id, active.id
+                    )),
+                    Some((app, arch, program)) => {
+                        let templates = Templates::new(root, &active.folder, arch);
+                        let env = app.env.clone().unwrap_or_default();
+                        let all = application_variables(root, manifests, active, &env, id, &templates)?;
+                        Action::Start {
+                            program,
+                            env: own_variables(all, &env, APP_NAME_VARIABLE),
+                        }
+                    }
+                }
+            }
+        };
+        table.insert(command.as_str().to_string(), action);
+    }
+    Ok(CommandTable(table))
+}
+
+/// The variables an application is started with, each once, with a `PATH` that begins with the
+/// profile's commands.
+fn application_variables(
+    root: &Path,
+    manifests: &AppManifests,
+    active: &ActiveProfile,
+    app_env: &BTreeMap<String, String>,
+    app_name: &str,
+    templates: &Templates,
+) -> Result<Vec<(String, String)>> {
+    let mut variables = dedup_env_last_wins(launch_environment(
+        root, manifests, active, app_env, app_name, templates,
+    ));
+    let is_path = |name: &str| name.eq_ignore_ascii_case("PATH");
+    let configured = variables
+        .iter()
+        .find(|(name, _)| is_path(name))
+        .map(|(_, value)| value.clone());
+    variables.retain(|(name, _)| !is_path(name));
+
+    let commands = active.folder.commands();
+    let windows = env::var_os("SystemRoot").context("The variable SystemRoot is missing")?;
+    let path = SearchPath {
+        commands: &commands,
+        profiles: &PortableLayout::new(root).profiles_dir(),
+        windows: Path::new(&windows),
+        fallback: active.profile.wiring.fallback,
+    }
+    .value(configured.as_deref(), &env::var_os("PATH").unwrap_or_default())?;
+    variables.push(("Path".to_string(), path.to_string_lossy().into_owned()));
+    Ok(variables)
 }
 
 /// The variables an application is given. Where a name occurs twice, the later one counts.
@@ -258,7 +347,7 @@ fn launch_environment(
         ),
         // Intention: Identify the isolated app to the redirector so the child's process
         // identity (AUMID) is derived dynamically - see redirector shell::init_hooks.
-        ("PPM_APP_NAME", app_name.to_string()),
+        (APP_NAME_VARIABLE, app_name.to_string()),
     ]);
     variables.extend(core.map(|(name, value)| (name.to_string(), value)));
     variables

@@ -1,5 +1,6 @@
 use crate::core::arch::CpuArch;
 use crate::core::relpath::RelativePath;
+use crate::core::wiring::{Provides, is_reserved_id};
 use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -85,6 +86,9 @@ pub struct AppDefinition {
     /// provisions the whole profile without per-app opt-in lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub global_env: Option<BTreeMap<String, String>>,
+    /// What the other applications of a profile find in this one.
+    #[serde(default, skip_serializing_if = "Provides::is_empty")]
+    pub provides: Provides,
     pub version_check: VersionCheckConfig,
     pub package: PackageConfig,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -279,6 +283,12 @@ impl AppManifests {
         for (app_id, app) in &self.apps {
             if !is_valid_app_id(app_id) {
                 anyhow::bail!("App id '{app_id}' may only use ASCII letters, digits, '.', '_' and '-'");
+            }
+
+            if is_reserved_id(app_id) {
+                anyhow::bail!(
+                    "App id '{app_id}' has a meaning of its own in a profile's 'use'; choose another"
+                );
             }
 
             for dependency in app.dependencies.iter().flatten() {

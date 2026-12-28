@@ -1,0 +1,30 @@
+[package]
+name = "command-shim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Stands under a command's name in a profile and starts the application the profile chose for it"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "command-shim"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Environment",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading"
+] }
+
+[lints]
+workspace = true

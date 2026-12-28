@@ -42,6 +42,11 @@ impl ProfileFolder {
     pub fn system(&self) -> PathBuf {
         self.0.join("system")
     }
+
+    /// The commands the profile's applications offer each other.
+    pub fn commands(&self) -> PathBuf {
+        self.system().join("bin")
+    }
 }
 
 /// Variables, in upper case, that name the host user's own folders and have no portable

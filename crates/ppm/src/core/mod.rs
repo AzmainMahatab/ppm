@@ -8,3 +8,4 @@ pub mod profiles;
 pub mod relpath;
 pub mod root;
 pub mod schema;
+pub mod wiring;

@@ -12,9 +12,13 @@ pub(crate) fn run(root: &Path) -> anyhow::Result<()> {
     resolve_install_order(&list.manifests, EVERY_APP)?;
     // A root that no application was started in yet may have no profiles.
     if PortableLayout::new(root).profiles().is_file() {
-        let problems = Profiles::read(root)?.problems(&list);
+        let profiles = Profiles::read(root)?;
+        let problems = profiles.problems(&list);
         if !problems.is_empty() {
             anyhow::bail!("Invalid .ppm/profiles.json:\n  - {}", problems.join("\n  - "));
+        }
+        for hint in profiles.undecided(&list) {
+            tracing::warn!("{hint}");
         }
     }
     let manifests = list.manifests;

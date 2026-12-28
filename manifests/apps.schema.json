@@ -101,6 +101,10 @@
             }
           ]
         },
+        "provides": {
+          "description": "What the other applications of a profile find in this one.",
+          "$ref": "#/$defs/Provides"
+        },
         "requires_ppm": {
           "description": "The oldest `ppm` that can use a catalog entry: an older one offers it only as needing\nthat version. Has no effect in a user's own `apps.json`.",
           "anyOf": [
@@ -224,6 +228,20 @@
             "null"
           ],
           "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Provides": {
+      "description": "What an application offers to the others of its profile.",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "The commands others may start, by name without `.exe`, and the `.exe` inside `target_dir`\nthat each one is.",
+          "type": "object",
+          "additionalProperties": {
             "type": "string"
           }
         }

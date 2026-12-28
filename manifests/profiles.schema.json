@@ -68,6 +68,20 @@
         "color"
       ]
     },
+    "Fallback": {
+      "oneOf": [
+        {
+          "description": "The PC's own programs, which then run in the profile.",
+          "type": "string",
+          "const": "host"
+        },
+        {
+          "description": "Nothing but what Windows itself brings.",
+          "type": "string",
+          "const": "none"
+        }
+      ]
+    },
     "IconBadge": {
       "type": "object",
       "properties": {
@@ -115,12 +129,41 @@
             "string",
             "null"
           ]
+        },
+        "use": {
+          "description": "Who answers when an application of the profile asks for a command. Needed only where the\napplications do not decide it by themselves.",
+          "$ref": "#/$defs/Use"
         }
       },
       "additionalProperties": false,
       "required": [
         "apps"
       ]
+    },
+    "Use": {
+      "description": "A profile's choices, where what its applications offer does not decide alone.",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "Who answers one command, whatever else is chosen: an application's id, `host` for the PC's\nown program, or `none` to turn the command off.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "fallback": {
+          "description": "Who answers what no application of the profile offers.",
+          "$ref": "#/$defs/Fallback"
+        },
+        "prefer": {
+          "description": "Applications that win over others that offer the same, the first one most. `host` stands\nfor the programs of the PC.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

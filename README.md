@@ -163,7 +163,7 @@ gh attestation verify ppm-v0.1.0-windows-x64.zip --repo AzmainMahatab/ppm
 | `ppm.exe link [app\|all] [-p <profile>]` | Generates 1-click `.bat` root launchers for the installed apps of every profile, `<app>.bat` for the default one and `<app>@<profile>.bat` for the others - console apps run attached and return their exit code, GUI apps start detached - and removes ppm-generated launchers of apps no longer installed or used. |
 | `ppm.exe schema` | Regenerates the JSON Schemas (`apps.schema.json`, `profiles.schema.json`) via `schemars`. |
 | `ppm.exe -v <command>` / `ppm.exe -q <command>` | Show debug messages / only warnings and errors on the console (given before the command). |
-| `ppm.exe validate` | Validates `apps.json` together with the catalog: strict field parsing, install-relative paths, defined and acyclic dependencies. Then `profiles.json`: the default profile exists, and every application in a profile is known and can be started. |
+| `ppm.exe validate` | Validates `apps.json` together with the catalog: strict field parsing, install-relative paths, defined and acyclic dependencies. Then `profiles.json`: the default profile exists, every application in a profile is known and can be started, and what `use` names is there. It also names commands that several applications offer. |
 
 ---
 
@@ -184,6 +184,18 @@ its own settings, sign-ins and files under `Profiles/<id>/`:
     },
     "personal": { "apps": ["firefox", "obsidian"] }
   }
+}
+```
+
+Applications of a profile find each other's commands. With a portable Git in `work`, `git` in a shell in
+`work` starts it; `personal` does not see it, and starts the Git of the PC if there is one. An entry in `apps.json`
+says what an application offers, for example `"provides": { "commands": { "git": "cmd/git.exe" } }`, and a
+profile can choose differently:
+
+```jsonc
+"use": {
+  "prefer": ["git"], // wins where several offer the same command
+  "commands": { "ssh": "host", "gh": "none" } // the PC's ssh; gh is turned off
 }
 ```
 

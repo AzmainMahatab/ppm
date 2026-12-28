@@ -22,6 +22,19 @@ fn main() {
         std::process::exit(0);
     }
 
+    // First, because what follows are arguments of the other program.
+    if let [_, option, program, rest @ ..] = args.as_slice()
+        && option == "--run"
+    {
+        match std::process::Command::new(program).args(rest).status() {
+            Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+            Err(error) => {
+                eprintln!("[NOT STARTED] {program}: {error}");
+                std::process::exit(1);
+            }
+        }
+    }
+
     if args.iter().any(|a| a == "--echo-args") {
         println!("[ARGS_ECHO] {:?}", &args[1..]);
         match env::current_dir() {

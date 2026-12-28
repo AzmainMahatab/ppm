@@ -21,9 +21,10 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::System::Environment::DestroyEnvironmentBlock;
 
-/// Variables of this process that the engine of a child reads, and the two that name the machine's
-/// data folder, which a catalog entry may set.
-const CARRIED_VARIABLES: [&str; 7] = [
+/// Variables of this process that the engine of a child reads, the two that name the machine's
+/// data folder, which a catalog entry may set, and the one with the commands of the profile.
+const CARRIED_VARIABLES: [&str; 8] = [
+    "Path",
     BADGE_VARIABLE,
     ROOT_VARIABLE,
     PROFILE_VARIABLE,

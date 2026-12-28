@@ -259,10 +259,12 @@ crates/ppm/src/
 │   ├── relpath.rs                  # Relative paths confined to their base directory
 │   ├── root.rs                     # Root Resolution
 │   ├── schema.rs                   # JSON Schema artifact writer
+│   ├── wiring.rs                   # provides & use: which application answers a command - ADR-017
 │   └── assets.rs                   # Embedded per-machine engine builds
 │
 ├── engine/                         # Engine Domain
 │   ├── mod.rs
+│   ├── commands.rs                 # The profile's commands on PATH - ADR-017
 │   ├── init.rs                     # Workspace Scaffolding (.ppm/, Apps/, the default profile)
 │   ├── profiles.rs                 # Enables and disables applications; moves an older root over - ADR-015
 │   ├── runner.rs                   # Process Execution & Win32 Argument Quoting
@@ -298,6 +300,7 @@ crates/injection/                   # Shared by ppm (root launch) and redirector
     └── helper.rs                   # Helper-route handshake: the helper verifies, the injector confirms
 
 crates/profile/                     # The portable profile's folders and variables, shared by ppm and redirector
+crates/command-shim/                # The program under each command's name in a profile, and its table - ADR-017
 crates/engine-x86/                  # redirector.dll built for i686, embedded by every ppm
 crates/engine-x64/                  # redirector.dll built for x86_64, embedded by ARM64 ppm
 crates/probe-x86/                   # test-probe built for i686 (cross-bitness e2e)
@@ -321,7 +324,7 @@ crates/desktop/                     # ppm-desktop.exe: the window, over the ppm 
 ### E. Verification Probe & Integration Tests
 ```
 crates/test-probe/                  # Isolated probe package (bin-artifact dev-dependency of ppm)
-├── src/main.rs                     # Suite Dispatcher (--child / --echo-args / --once / --help modes)
+├── src/main.rs                     # Suite Dispatcher (--child / --echo-args / --run / --once / --help modes)
 ├── src/single_instance.rs          # An Application That Runs Once, as Two Profiles Start It
 ├── src/support.rs                  # UTF-16 Marshalling Helpers
 └── src/suites/                     # One Suite Per Isolation Boundary

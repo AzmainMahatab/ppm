@@ -21,7 +21,7 @@ A root's applications come from two lists: `.ppm/catalog.json`, the catalog as l
 an id, the user's entry counts. An entry defines an application:
 
 * Identity: unique app id (map key; ASCII letters, digits, `.`, `_`, `-` only, because it names
-  the root launcher and is written into it), display `name`, `target_dir`, `executable`. An entry
+  the root launcher and is written into it; not `host` or `none`, 2.3), display `name`, `target_dir`, `executable`. An entry
   without `executable` is a runtime other applications depend on: it cannot be started, gets no
   launcher, and counts as installed when its folder is there. An application is started in the
   folder of its `executable`.
@@ -32,6 +32,8 @@ an id, the user's entry counts. An entry defines an application:
 * Optional per-architecture support restrictions.
 * Optional `requires_ppm`: the oldest `ppm` that can use this catalog entry.
 * Optional `administrator` (default `false`): start the application as administrator (3.5).
+* Optional `provides.commands`: the commands other applications of a profile may start, by name without
+  `.exe`, and the `.exe` inside `target_dir` that each one is. Ex: `{ "git": "cmd/git.exe" }`.
 
 `ppm schema` regenerates the JSON Schemas via `schemars`; `ppm validate` checks both lists
 together, and the profiles (2.3) against them.
@@ -75,7 +77,12 @@ application saves belongs to the profile it runs in.
       "name": "Work",                  // optional; the id when absent
       "badge": { "color": "#2563eb", "label": "W" }, // optional; or { "icon": "rel/path.ico" } (.ico, .png)
       "apps": ["vscode", "firefox"],
-      "env": { "GIT_AUTHOR_EMAIL": "me@company.com" } // optional; 3.4
+      "env": { "GIT_AUTHOR_EMAIL": "me@company.com" }, // optional; 3.4
+      "use": {                         // optional; who answers a command
+        "prefer": ["git"],             // optional; app ids, and "host" for the PC's programs
+        "fallback": "host",            // host (default) | none
+        "commands": { "ssh": "host" }  // optional; an app id | host | none
+      }
     }
   }
 }
@@ -85,6 +92,13 @@ application saves belongs to the profile it runs in.
 - Applications are started and installed in the default profile, or in the one `-p <id>` names (`run`, `install`, `uninstall`, `link`, `list`).
 - `badge` is drawn on the taskbar buttons of the profile's applications: a disc in `color` with `label` on it, in white, or in black where the colour is too light for white, or the picture in `icon`. Without `badge` it is a teal disc with `P`. A picture that cannot be read is reported in the engine's log, and the usual badge is shown.
 - `apps` names what the profile uses. An application not named there is not started in it. Dependencies are not named: they come along. `ppm validate` reports ids that neither list has and entries that cannot be started; when an application starts, they are ignored.
+- **Commands** (ADR-017). An application finds the commands the installed applications of its own profile offer (`provides`, 2), and what they depend on. Who answers one is decided in this order:
+  1. what `use.commands` says about it;
+  2. the first of `use.prefer` that offers it, or the PC once `host` is reached;
+  3. the application that offers it. Of several, the first by id; `ppm validate` names them.
+
+  For a command nobody offers, `use.fallback` decides: `host` leaves the PC's programs on `PATH`, `none` only what lies in Windows' own folder. A program of the PC started this way runs in the profile. A command set to `none` fails with exit code 127 and says that the profile turned it off, and so does one whose chosen application is not installed. `ppm validate` fails for an application in `use` that the profile does not have or that does not offer the command.
+- The commands are brought up to date when an application of the profile starts.
 - `install` adds what was asked for to the profile, not the dependencies. `uninstall` takes the application out of every profile once no copy is left; `uninstall -p` takes it out of one, and removes the program when no other profile uses it. None of them touches `Profiles/`.
 - The root has a launcher for each installed application of each profile: `<app>.bat` starts it in the default profile, `<app>@<profile>.bat` in another.
 - An application can run in several profiles at the same time. The engine in each process creates an event named `Local\PPM.Portable.<root-hash>.<profile-hash>.running.<process id>` (3.1), by which `ppm` tells them apart.
@@ -182,6 +196,9 @@ Highest wins; conflicts resolve case-insensitively, and duplicate keys never rea
 
 Values expand the templates `{root}`, `{profile}` (the profile's folder), `{home}` and `{arch}`.
 
+`PATH` begins with the profile's commands (2.3), whatever sets the rest: one of the blocks above, or the `PATH`
+`ppm` was started with, without the folders of other profiles.
+
 The host's `OneDrive*` variables are dropped: they name the host user's cloud folder. The templates also expand in an application's `default_args`.
 
 ### 3.5 Administrator Rights
@@ -228,6 +245,8 @@ does not contain can have a gap that is not listed.
 | Registry transactions | A transaction is not undone. | No application was found that needs it ([R57](docs/roadmap/R57.md)). |
 | Settings of the PC changed with `SystemParametersInfo` (Ex: the keyboard delay) | The change applies to the host and is saved there. | The setting is the host user's, not the application's. |
 | Notifications | Windows keeps an entry with the application's identity under `PushNotifications\Backup` in the host's registry. | A Windows service writes it. It holds no content of the notification. |
+| Programs looked for in a fixed folder (Ex: VS Code and `C:\Program Files\Git`) | The application starts the PC's program, in the profile, although an application of the profile offers the command. | It does not ask for the command ([R66](docs/roadmap/R66.md)). |
+| Commands that Windows has in `System32` (`curl`, `tar`), started by a program and not from a shell | `CreateProcess` looks in `System32` before `PATH`, so the one of Windows answers. | That order is Windows' own (ADR-017). |
 
 **Not verified**
 
@@ -251,6 +270,7 @@ does not contain can have a gap that is not listed.
 Apps/<arch>/<target>/    installed binaries
 Profiles/<id>/Home/      the applications' user profile
 Profiles/<id>/system/    registry.jsonl (op journal), credentials.json, keys.json, secrets.key, *.lock (their locks)
+Profiles/<id>/system/bin/  the profile's commands (2.3), and commands.json with what each one starts
 ```
 
 ## 5. Probe & Exit-Code Contract

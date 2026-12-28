@@ -38,6 +38,8 @@ application's `env` and the `global_env` of the runtimes the profile uses, with
   button and a badge of its own: a colour with one or two letters, or your own icon.
 * **A profile per command**: `ppm run -p work firefox`; without `-p`, the `default` in the file counts.
   Every profile has its own launchers, such as `firefox@work.bat`.
+* **Applications find each other**: a portable Git, shell or runtime is found by the other applications of
+  its profile, and by no other profile. The profile can prefer one, use the PC's, or turn a command off.
 
 The window uses the default profile.
 

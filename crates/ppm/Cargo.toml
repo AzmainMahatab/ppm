@@ -68,6 +68,9 @@ zip.workspace = true
 #      first-class artifact edge - no candidate fallbacks, no reverse-engineered promotion rules.
 redirector = { path = "../redirector", artifact = "cdylib" }
 engine-x86 = { path = "../engine-x86" }
+# The program that stands under a command's name in a profile, embedded by engine/commands.rs, and
+# as a library the table it reads.
+command-shim = { path = "../command-shim", artifact = "bin", lib = true }
 
 # Why only on ARM64: an ARM64 host runs x64 applications under emulation, and those need the x64
 #      engine; an x64 build has no foreign 64-bit machine to serve.

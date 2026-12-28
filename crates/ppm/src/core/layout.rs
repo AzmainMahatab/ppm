@@ -52,7 +52,12 @@ impl<'a> PortableLayout<'a> {
 
     /// `<root>/Profiles/<id>` - what the applications of one profile save.
     pub fn profile(&self, id: &str) -> ProfileFolder {
-        ProfileFolder::new(self.root.join("Profiles").join(id))
+        ProfileFolder::new(self.profiles_dir().join(id))
+    }
+
+    /// `<root>/Profiles` - the folders of all profiles.
+    pub fn profiles_dir(&self) -> PathBuf {
+        self.root.join("Profiles")
     }
 
     /// `<root>/.ppm/system` - where a root kept its state before there were profiles.

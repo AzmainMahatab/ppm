@@ -548,6 +548,107 @@ fn an_application_runs_in_two_profiles_at_once_and_each_is_told_apart() {
     wait_until([false, false, false]);
 }
 
+/// The caller looks for `peer` on `PATH`, as an editor looks for Git. The PC has a `peer` too.
+#[test]
+fn applications_find_the_commands_of_their_own_profile() {
+    let env = TestEnvironment::new();
+    env.deploy_binary("Caller", "caller.exe");
+    env.deploy_binary("Tool", "tool.exe");
+    let on_the_pc = env.root().parent().expect("a folder").join("of the pc");
+    fs::create_dir(&on_the_pc).expect("a folder of the PC");
+    fs::copy(&env.test_probe_exe, on_the_pc.join("peer.exe")).expect("the PC's peer");
+    let entry = |extra: serde_json::Value| {
+        let mut entry = serde_json::json!({
+            "name": "N",
+            "version_check": { "type": "github_release", "repo": "owner/repo" }, "package": { "type": "zip" }
+        });
+        let fields = entry.as_object_mut().expect("object");
+        fields.extend(extra.as_object().expect("object").clone());
+        entry
+    };
+    env.write_manifest(
+        &serde_json::json!({ "apps": {
+            "caller": entry(serde_json::json!({ "target_dir": "Caller", "executable": "caller.exe" })),
+            "tool": entry(serde_json::json!({
+                "target_dir": "Tool", "env": { "TOOL_DATA": "{home}/Tool" },
+                "provides": { "commands": { "peer": "tool.exe" } }
+            }))
+        } })
+        .to_string(),
+    );
+    let with_tool = serde_json::json!(["caller", "tool"]);
+    env.write_profiles(&serde_json::json!({
+        "default": "work",
+        "profiles": {
+            "work": { "apps": with_tool },
+            "without": { "apps": ["caller"] },
+            "strict": { "apps": ["caller"], "use": { "fallback": "none" } },
+            "off": { "apps": with_tool, "use": { "commands": { "peer": "none" } } },
+            "host": { "apps": with_tool, "use": { "commands": { "peer": "host" } } }
+        }
+    }));
+    let path = std::env::join_paths(
+        [on_the_pc]
+            .into_iter()
+            .chain(std::env::split_paths(&std::env::var_os("PATH").expect("PATH"))),
+    )
+    .expect("PATH");
+    let call_peer = |profile: &str, arguments: &[&str]| {
+        let mut command = Command::new(env.root().join("ppm.exe"));
+        command
+            .args(["run", "-p", profile, "caller", "--run", "peer"])
+            .args(arguments)
+            .current_dir(env.root())
+            .env("PPM_ROOT", env.root())
+            .env("PATH", &path);
+        let output = env.output_within_limit(command, "caller");
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        (output.status.code(), text(&output.stdout), text(&output.stderr))
+    };
+
+    let odd = ["a b", r#"quote"d"#, r"end\", ""];
+    let (code, said, _) = call_peer("work", &[&["--echo-args"], &odd[..]].concat());
+    assert_eq!(code, Some(0));
+    assert!(
+        said.contains(&format!("{:?}", [&["--echo-args"], &odd[..]].concat())),
+        "{said}"
+    );
+
+    let show = [
+        "--run",
+        "cmd",
+        "/c",
+        "echo %PPM_APP_NAME% %PPM_PROFILE% %TOOL_DATA%& exit 7",
+    ];
+    for (profile, expected) in [
+        (
+            "work",
+            format!("tool work {}/Tool", env.profile("work").join("Home").display()),
+        ),
+        ("without", "caller without %TOOL_DATA%".to_string()),
+        ("host", "caller host %TOOL_DATA%".to_string()),
+    ] {
+        let (code, said, errors) = call_peer(profile, &show);
+        assert_eq!(
+            (code, said.trim_end()),
+            (Some(7), expected.as_str()),
+            "in '{profile}': {errors}"
+        );
+    }
+
+    let (code, _, errors) = call_peer("off", &show);
+    assert_eq!(code, Some(127), "{errors}");
+    assert!(
+        errors.contains("peer: is turned off in the profile 'off'"),
+        "{errors}"
+    );
+    let (_, said, errors) = call_peer("strict", &show);
+    assert!(
+        said.is_empty() && errors.contains("[NOT STARTED] peer"),
+        "{said}{errors}"
+    );
+}
+
 /// Microsoft Teams finds its running instance by a mutex and talks to it through a pipe, both with
 /// fixed names.
 #[test]

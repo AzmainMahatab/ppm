@@ -1302,6 +1302,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "command-shim"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6219,6 +6228,7 @@ dependencies = [
  "cab",
  "clap",
  "comfy-table",
+ "command-shim",
  "engine-x64",
  "engine-x86",
  "flate2",

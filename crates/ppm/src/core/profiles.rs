@@ -17,6 +17,7 @@ use crate::core::app_list::{AppList, replace_json};
 use crate::core::config::is_valid_app_id;
 use crate::core::layout::PortableLayout;
 use crate::core::relpath::RelativePath;
+use crate::core::wiring::{Target, Use, command_bindings};
 
 /// The profile used where `profiles.json` names no other.
 pub const DEFAULT_PROFILE: &str = "default";
@@ -115,6 +116,10 @@ pub struct Profile {
     /// expand.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    /// Who answers when an application of the profile asks for a command. Needed only where the
+    /// applications do not decide it by themselves.
+    #[serde(default, rename = "use", skip_serializing_if = "Use::is_empty")]
+    pub wiring: Use,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -293,9 +298,36 @@ impl Profiles {
                     Some(format!("Profile '{id}': {}", app_problem(list, app_id)?))
                 });
                 let icon = profile.badge.as_ref().and_then(Badge::problem);
-                apps.chain(icon.map(|problem| format!("Profile '{id}': {problem}")))
+                let used = list.manifests.with_dependencies(&profile.apps);
+                let choices = profile.wiring.problems(&list.manifests, &used);
+                apps.chain(
+                    icon.into_iter()
+                        .chain(choices)
+                        .map(move |problem| format!("Profile '{id}': {problem}")),
+                )
             })
             .collect()
+    }
+
+    /// Commands that several applications of a profile offer without the profile choosing one.
+    /// They work, but maybe not as the user expects.
+    pub fn undecided(&self, list: &AppList) -> Vec<String> {
+        let mut hints = Vec::new();
+        for (id, profile) in &self.profiles {
+            for (command, binding) in command_bindings(profile, &list.manifests, |_| true) {
+                if let Target::App(winner) = binding.target
+                    && !binding.undecided.is_empty()
+                {
+                    hints.push(format!(
+                        "Profile '{id}': {} all offer '{}', and '{winner}' is used. Put the one you want into \
+                         \"use\": {{ \"prefer\": [...] }}",
+                        binding.undecided.join(", "),
+                        command.as_str()
+                    ));
+                }
+            }
+        }
+        hints
     }
 }
 
