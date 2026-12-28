@@ -7,6 +7,12 @@ license.workspace = true
 publish.workspace = true
 description = "Lightweight Win32 isolation validation probe for ppm and redirector"
 
+# Why no tests: its manifest demands administrator rights, so `cargo test` cannot start it without them.
+[[bin]]
+name = "demanding-app"
+path = "src/bin/demanding-app.rs"
+test = false
+
 [dependencies]
 windows-sys = { workspace = true, features = [
     "Wdk_Foundation",
