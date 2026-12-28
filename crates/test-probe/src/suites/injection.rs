@@ -17,9 +17,9 @@ use windows_sys::Win32::Security::{
     TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateProcessA, CreateProcessAsUserW, CreateProcessW, CreateProcessWithLogonW, CreateProcessWithTokenW,
-    GetCurrentProcess, GetExitCodeProcess, INFINITE, LOGON_NETCREDENTIALS_ONLY, OpenProcessToken,
-    PROCESS_INFORMATION, STARTUPINFOA, STARTUPINFOW, WaitForSingleObject,
+    CreateProcessA, CreateProcessAsUserW, CreateProcessW, CreateProcessWithTokenW, GetCurrentProcess,
+    GetExitCodeProcess, INFINITE, OpenProcessToken, PROCESS_INFORMATION, STARTUPINFOA, STARTUPINFOW,
+    WaitForSingleObject,
 };
 
 use crate::support::{to_ansi, to_wide};
@@ -45,7 +45,6 @@ pub(crate) fn run() -> Result<(), String> {
     spawn_via_create_process_w(&child_command)?;
     spawn_via_create_process_a(&child_command)?;
     spawn_via_create_process_as_user_w(&child_command)?;
-    spawn_via_create_process_with_logon_w(&child_command)?;
     spawn_via_create_process_with_token_w(&child_command)?;
     restored_imports::run(&child_command)?;
     child_with_its_own_machine_data()?;
@@ -236,40 +235,11 @@ fn spawn_via_create_process_as_user_w(command: &str) -> Result<(), String> {
 /// Regression: a child started through the secondary-logon service ran without the redirector.
 /// WebView2 starts its browser this way when the application runs as administrator.
 ///
-/// Why these credentials work: with LOGON_NETCREDENTIALS_ONLY Windows does not check them, and the
-/// child runs as the calling user.
-fn spawn_via_create_process_with_logon_w(command: &str) -> Result<(), String> {
-    let mut command = to_wide(command);
-    let (user, domain, password) = (to_wide("nobody"), to_wide("nowhere"), to_wide("unused"));
-    // SAFETY: every string is NUL-terminated and outlives the call; the structures are live locals.
-    unsafe {
-        let mut startup: STARTUPINFOW = std::mem::zeroed();
-        startup.cb = size_of::<STARTUPINFOW>() as u32;
-        let mut child: PROCESS_INFORMATION = std::mem::zeroed();
-        let created = CreateProcessWithLogonW(
-            user.as_ptr(),
-            domain.as_ptr(),
-            password.as_ptr(),
-            LOGON_NETCREDENTIALS_ONLY,
-            ptr::null(),
-            command.as_mut_ptr(),
-            0,
-            ptr::null(),
-            ptr::null(),
-            &startup,
-            &mut child,
-        );
-        if created == 0 {
-            let error = std::io::Error::last_os_error();
-            return Err(format!(
-                "CreateProcessWithLogonW failed to spawn child test probe ({error})"
-            ));
-        }
-        assert_child_was_isolated("CreateProcessWithLogonW", &child)
-    }
-}
-
-/// As above, with a token. Only an administrator may call it, so for anyone else Windows' refusal
+/// Why `CreateProcessWithLogonW` is not called: with invented credentials
+/// (`LOGON_NETCREDENTIALS_ONLY`) Windows protects a new master key of the *real* user with them.
+/// What the user's own applications encrypt from then on cannot be opened after the next sign-in.
+///
+/// With a token. Only an administrator may call it, so for anyone else Windows' refusal
 /// is the expected answer.
 fn spawn_via_create_process_with_token_w(command: &str) -> Result<(), String> {
     let mut command = to_wide(command);

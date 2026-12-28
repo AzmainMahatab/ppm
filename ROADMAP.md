@@ -112,7 +112,7 @@
 ## Profiles and app discovery
 
 - [~] R67 Multiple isolated profiles — applications share installed binaries under `Apps/` while each profile keeps its own `Home/`, registry, credentials, badge, environment and running instances. [details](docs/roadmap/R67.md#r67-multiple-isolated-profiles)
-  - [~] R67a Profile configuration and per-profile isolation — `.ppm/profiles.json` defines profiles and enabled apps, each profile runs in `Profiles/<id>/Home/` and `Profiles/<id>/system/`, SDKs without an entrypoint follow their dependents, and an existing single-root folder migrates to `Profiles/default/`. [details](docs/roadmap/R67.md#r67a-profile-configuration-and-per-profile-isolation)
+  - [x] R67a Profile configuration and per-profile isolation — `.ppm/profiles.json` defines profiles and enabled apps, each profile runs in `Profiles/<id>/Home/` and `Profiles/<id>/system/`, SDKs without an entrypoint follow their dependents, and an existing single-root folder migrates to `Profiles/default/`. [details](docs/roadmap/R67.md#r67a-profile-configuration-and-per-profile-isolation)
   - [ ] R67b Profile taskbar badges and multi-instance support — each profile groups separately on the taskbar with its configured badge, the same application can run in multiple profiles at once, and CLI and window select and track running apps per profile. [details](docs/roadmap/R67.md#r67b-profile-taskbar-badges-and-multi-instance-support)
   - [~] R67c Runtimes in the catalog without an executable — the published `webview2` entry has no `executable`, and only `executable` decides what is a runtime. [details](docs/roadmap/R67.md#r67c-runtimes-in-the-catalog-without-an-executable) ⏸ since 2026-12-28: a `ppm` release that contains R67a
 - [ ] R66 Portable applications find each other — an application running in a profile resolves commands, links and file types from the applications in that profile, with explicit overrides and host fallback. [details](docs/roadmap/R66.md#r66-portable-applications-find-each-other)
@@ -147,6 +147,7 @@
 - [x] S5 A 32-bit injector cannot verify a 64-bit child's injection — a 32-bit application's 64-bit child is refused when its engine cannot load. [details](docs/roadmap/S5.md#s5-a-32-bit-injector-cannot-verify-a-64-bit-childs-injection)
 - [x] S6 Released binaries reported a stale version — `ppm --version` matches the release tag. [details](docs/roadmap/S6.md#s6-released-binaries-reported-a-stale-version)
 - [~] S7 OBS Studio in the catalog — OBS Studio can be installed and opened from the list. ⏸ since 2026-12-28: a ppm release that starts applications in their program's folder. [details](docs/roadmap/S7.md#s7-obs-studio-in-the-catalog)
+- [ ] S8 A live check of children started with other credentials — `CreateProcessWithLogonW` is checked on a disposable CI machine without harming a user's master keys. [details](docs/roadmap/S8.md#s8-a-live-check-of-children-started-with-other-credentials)
 
 ## Library candidates
 
