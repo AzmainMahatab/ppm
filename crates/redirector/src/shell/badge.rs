@@ -12,7 +12,10 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, S_OK, WPARAM};
 use windows_sys::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
-use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, GetCurrentProcessId, GetCurrentThreadId, GetProcessMitigationPolicy,
+    ProcessSystemCallDisablePolicy,
+};
 use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, CWPSTRUCT, CallNextHookEx, DispatchMessageW, EVENT_OBJECT_SHOW, EnumWindows, GA_ROOT,
@@ -368,12 +371,34 @@ fn run_monitor() {
     }
 }
 
+/// Whether Windows refuses this process every window and graphics call.
+///
+/// # Why it matters
+/// Chromium starts the processes that show web pages this way, and has the graphics library loaded
+/// in them without being set up. Drawing the badge there ended the process with an access
+/// violation, and the application showed an empty window. Such a process has no window to badge.
+fn is_without_graphics() -> bool {
+    /// `DisallowWin32kSystemCalls` of `PROCESS_MITIGATION_SYSTEM_CALL_DISABLE_POLICY`.
+    const NO_WIN32K_CALLS: u32 = 1;
+    let mut policy = 0_u32;
+    // SAFETY: the policy is one 32-bit value, and the pseudo handle needs no release.
+    let is_known = unsafe {
+        GetProcessMitigationPolicy(
+            GetCurrentProcess(),
+            ProcessSystemCallDisablePolicy,
+            (&raw mut policy).cast(),
+            size_of_val(&policy),
+        )
+    };
+    is_known != 0 && policy & NO_WIN32K_CALLS != 0
+}
+
 /// Starts the badge monitor once per process. It badges this process's own windows: each
 /// isolated process runs its own monitor, so every window of the session is covered, and a
 /// window of a process that runs outside isolation is not badged as if it were inside.
 /// Best-effort by design: a spawn failure only forfeits the badge, never the isolation.
 pub fn start_taskbar_monitor() {
-    if MONITOR_RUNNING.swap(true, Ordering::SeqCst) {
+    if is_without_graphics() || MONITOR_RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
 
