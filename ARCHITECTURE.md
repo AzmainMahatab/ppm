@@ -211,6 +211,7 @@ crates/redirector/src/
 │   ├── mod.rs                      # Process module export & initialization
 │   ├── hooks.rs                    # CreateProcessW / A / AsUserW / WithTokenW / WithLogonW Detour Hooks
 │   ├── environment.rs              # Puts the engine's variables back into a child's environment
+│   ├── startup_info.rs             # Takes out of a child's start information what holds only in the caller
 │   └── held.rs                     # Second check of children the application created suspended
 │
 ├── credentials/                    # Credential Store Isolation

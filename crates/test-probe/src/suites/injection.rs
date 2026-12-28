@@ -18,8 +18,8 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::System::Threading::{
     CreateProcessA, CreateProcessAsUserW, CreateProcessW, CreateProcessWithTokenW, GetCurrentProcess,
-    GetExitCodeProcess, INFINITE, OpenProcessToken, PROCESS_INFORMATION, STARTUPINFOA, STARTUPINFOW,
-    WaitForSingleObject,
+    GetExitCodeProcess, GetStartupInfoW, INFINITE, OpenProcessToken, PROCESS_INFORMATION,
+    STARTF_USESTDHANDLES, STARTUPINFOA, STARTUPINFOW, WaitForSingleObject,
 };
 
 use crate::support::{to_ansi, to_wide};
@@ -43,6 +43,7 @@ pub(crate) fn run() -> Result<(), String> {
 
     let child_command = child_command_line()?;
     spawn_via_create_process_w(&child_command)?;
+    child_given_the_start_information_of_this_process(&child_command)?;
     spawn_via_create_process_a(&child_command)?;
     spawn_via_create_process_as_user_w(&child_command)?;
     spawn_via_create_process_with_token_w(&child_command)?;
@@ -133,11 +134,28 @@ unsafe fn assert_child_was_isolated(api: &str, pi: &PROCESS_INFORMATION) -> Resu
 }
 
 fn spawn_via_create_process_w(command: &str) -> Result<(), String> {
+    // SAFETY: zero is valid for every field.
+    let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
+    startup.cb = size_of::<STARTUPINFOW>() as u32;
+    create_process_w(command, &startup)
+}
+
+/// Regression: programs that start another in their place pass on how they were started. Windows
+/// ended such a child for heap corruption, because the engine gives each process an identity.
+fn child_given_the_start_information_of_this_process(command: &str) -> Result<(), String> {
+    // SAFETY: zero is valid for every field, and the call fills them.
+    let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
+    unsafe { GetStartupInfoW(&mut startup) };
+    // The child inherits no handles here.
+    startup.dwFlags &= !STARTF_USESTDHANDLES;
+    create_process_w(command, &startup)
+        .map_err(|error| format!("with this process's start information: {error}"))
+}
+
+fn create_process_w(command: &str, startup: &STARTUPINFOW) -> Result<(), String> {
     let mut cmd_w = to_wide(command);
 
     unsafe {
-        let mut si: STARTUPINFOW = std::mem::zeroed();
-        si.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
 
         let res = CreateProcessW(
@@ -149,7 +167,7 @@ fn spawn_via_create_process_w(command: &str) -> Result<(), String> {
             0,
             ptr::null_mut(),
             ptr::null(),
-            &si,
+            startup,
             &mut pi,
         );
         if res == 0 {

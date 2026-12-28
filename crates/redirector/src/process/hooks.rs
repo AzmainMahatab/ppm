@@ -1,5 +1,6 @@
 use super::environment::ChildEnvironment;
 use super::held;
+use super::startup_info::ChildStartupInfo;
 use crate::detour::{guard_detour, hook_export, load_trampoline, try_load_trampoline};
 use crate::{BOOL, FALSE, TRUE};
 use injection::Machine;
@@ -320,7 +321,9 @@ unsafe extern "system" fn hook_create_process_w(
     proc_info: LpprocessInformation,
 ) -> BOOL {
     let real_fn: FnCreateProcessW = unsafe { std::mem::transmute(load_trampoline(&REAL_CREATE_PROCESS_W)) };
-    // SAFETY (both arms): every argument is forwarded verbatim from the intercepted frame; the
+    // SAFETY: the caller's own argument, with its flags.
+    let startup = unsafe { ChildStartupInfo::of(startup_info, flags) };
+    // SAFETY (both arms): every argument is forwarded from the intercepted frame; the
     // hooked arm only adds CREATE_SUSPENDED, so the child can be admitted at pre-boot, and the
     // engine's variables to an environment without them.
     let create = |flags, env| unsafe {
@@ -333,7 +336,7 @@ unsafe extern "system" fn hook_create_process_w(
             flags,
             env,
             curr_dir,
-            startup_info,
+            startup.pointer(),
             proc_info,
         )
     };
@@ -365,6 +368,8 @@ unsafe extern "system" fn hook_create_process_a(
     proc_info: LpprocessInformation,
 ) -> BOOL {
     let real_fn: FnCreateProcessA = unsafe { std::mem::transmute(load_trampoline(&REAL_CREATE_PROCESS_A)) };
+    // SAFETY: the caller's own argument, with its flags.
+    let startup = unsafe { ChildStartupInfo::of(startup_info, flags) };
     // SAFETY: as in the wide hook. The caller's own ANSI strings are forwarded untranscoded.
     let create = |flags, env| unsafe {
         real_fn(
@@ -376,7 +381,7 @@ unsafe extern "system" fn hook_create_process_a(
             flags,
             env,
             curr_dir,
-            startup_info,
+            startup.pointer(),
             proc_info,
         )
     };
@@ -408,6 +413,8 @@ unsafe extern "system" fn hook_create_process_as_user_w(
 ) -> BOOL {
     let real_fn: FnCreateProcessAsUserW =
         unsafe { std::mem::transmute(load_trampoline(&REAL_CREATE_PROCESS_AS_USER_W)) };
+    // SAFETY: the caller's own argument, with its flags.
+    let startup = unsafe { ChildStartupInfo::of(startup_info, flags) };
     // SAFETY: as in the wide hook.
     let create = |flags, env| unsafe {
         real_fn(
@@ -420,7 +427,7 @@ unsafe extern "system" fn hook_create_process_as_user_w(
             flags,
             env,
             curr_dir,
-            startup_info,
+            startup.pointer(),
             proc_info,
         )
     };
@@ -512,6 +519,8 @@ unsafe extern "system" fn hook_create_process_with_token_w(
 ) -> BOOL {
     let real_fn: FnCreateProcessWithTokenW =
         unsafe { std::mem::transmute(load_trampoline(&REAL_CREATE_PROCESS_WITH_TOKEN_W)) };
+    // SAFETY: the caller's own argument, with its flags.
+    let startup = unsafe { ChildStartupInfo::of(startup_info, flags) };
     // SAFETY: every argument but the flags and environment is forwarded verbatim.
     let create = |flags, env| unsafe {
         real_fn(
@@ -522,7 +531,7 @@ unsafe extern "system" fn hook_create_process_with_token_w(
             flags,
             env,
             curr_dir,
-            startup_info,
+            startup.pointer(),
             proc_info,
         )
     };
@@ -546,6 +555,8 @@ unsafe extern "system" fn hook_create_process_with_logon_w(
 ) -> BOOL {
     let real_fn: FnCreateProcessWithLogonW =
         unsafe { std::mem::transmute(load_trampoline(&REAL_CREATE_PROCESS_WITH_LOGON_W)) };
+    // SAFETY: the caller's own argument, with its flags.
+    let startup = unsafe { ChildStartupInfo::of(startup_info, flags) };
     // SAFETY: as in the token hook.
     let create = |flags, env| unsafe {
         real_fn(
@@ -558,7 +569,7 @@ unsafe extern "system" fn hook_create_process_with_logon_w(
             flags,
             env,
             curr_dir,
-            startup_info,
+            startup.pointer(),
             proc_info,
         )
     };
