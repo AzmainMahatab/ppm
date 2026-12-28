@@ -1,6 +1,6 @@
-//! Which installed applications are running, however they were started.
+//! Which installed applications are running, and in which profile.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::io;
 use std::os::windows::ffi::OsStringExt;
@@ -8,36 +8,117 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+use portable_profile::Namespace;
+use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    OpenEventW, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW, SYNCHRONIZATION_SYNCHRONIZE,
 };
 
 use crate::core::arch::CpuArch;
 use crate::core::config::AppManifests;
+use crate::core::layout::PortableLayout;
+use crate::core::profiles::{ProfileId, Profiles};
 
-/// The ids of the applications that have a process running from their own directory.
+/// The applications that have a process running from their own directory.
 ///
 /// # Why by directory
 /// An application's first process often ends once it has started another (Firefox, Electron
 /// applications), so holding on to the process `ppm` created would report it closed while its
-/// window is open. Every process of an installed application runs from its directory.
-pub fn running_apps(root: &Path, manifests: &AppManifests) -> Result<BTreeSet<String>> {
-    let images = running_images()?;
-    Ok(manifests
-        .apps
-        .iter()
-        .filter(|(_, app)| {
-            CpuArch::all()
+/// window is open. Every process of an installed application runs from its directory, however it
+/// was started.
+///
+/// # Why the profile comes from the engine
+/// All profiles run the same files. The engine in each process creates a kernel object named after
+/// the root, the profile and the process. A process without one runs in no profile known here.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunningApps(BTreeMap<String, BTreeSet<Option<ProfileId>>>);
+
+impl RunningApps {
+    pub fn read(root: &Path, manifests: &AppManifests) -> Result<Self> {
+        let has_profiles = PortableLayout::new(root).profiles().is_file();
+        let profiles = has_profiles.then(|| Profiles::read(root)).transpose()?;
+        let namespaces: Vec<(ProfileId, Namespace)> = profiles
+            .into_iter()
+            .flat_map(|profiles| profiles.profiles.into_keys())
+            .map(|id| {
+                let namespace = Namespace::new(root, id.as_str());
+                (id, namespace)
+            })
+            .collect();
+        let profile_of = |process_id: u32| {
+            namespaces
+                .iter()
+                .find(|(_, namespace)| exists(&namespace.running_marker(process_id)))
+                .map(|(id, _)| id.clone())
+        };
+
+        let processes = running_processes()?;
+        let mut running: BTreeMap<String, BTreeSet<Option<ProfileId>>> = BTreeMap::new();
+        for (id, app) in &manifests.apps {
+            let directories: Vec<PathBuf> = CpuArch::all()
                 .iter()
                 .filter_map(|&arch| comparable(&app.app_dir_for_arch(root, arch)))
-                .any(|directory| images.iter().any(|image| image.starts_with(&directory)))
-        })
-        .map(|(id, _)| id.clone())
-        .collect())
+                .collect();
+            let own = processes.iter().filter(|process| {
+                directories
+                    .iter()
+                    .any(|directory| process.image.starts_with(directory))
+            });
+            for process in own {
+                running
+                    .entry(id.clone())
+                    .or_default()
+                    .insert(profile_of(process.id));
+            }
+        }
+        Ok(Self(running))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The applications that run, in any profile or none.
+    pub fn ids(&self) -> impl Iterator<Item = &String> {
+        self.0.keys()
+    }
+
+    /// Whether the application runs at all, so that Windows keeps its files locked.
+    pub fn is_running(&self, app_id: &str) -> bool {
+        self.0.contains_key(app_id)
+    }
+
+    pub fn is_running_in(&self, app_id: &str, profile: &str) -> bool {
+        self.0
+            .get(app_id)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|id| id.as_str() == profile)
+    }
+}
+
+/// Whether a kernel object, an event, of this name exists.
+fn exists(name: &str) -> bool {
+    let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    // SAFETY: the name is NUL-terminated and outlives the call.
+    let event = unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, 0, name.as_ptr()) };
+    if event.is_null() {
+        // An application that runs as administrator may not let this program open its event.
+        return io::Error::last_os_error().raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
+    }
+    // SAFETY: checked above, and nothing else owns it.
+    drop(unsafe { OwnedHandle::from_raw_handle(event) });
+    true
+}
+
+struct RunningProcess {
+    id: u32,
+    image: PathBuf,
 }
 
 /// The one form a path has however it was reached, or `None` when nothing is there.
@@ -59,8 +140,8 @@ fn lowercase(path: &str) -> PathBuf {
     PathBuf::from(path.to_lowercase())
 }
 
-/// The executables of the running processes this user may ask about.
-fn running_images() -> Result<Vec<PathBuf>> {
+/// The running processes this user may ask about.
+fn running_processes() -> Result<Vec<RunningProcess>> {
     // SAFETY: creates a snapshot handle, checked below before it is owned.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE {
@@ -69,18 +150,19 @@ fn running_images() -> Result<Vec<PathBuf>> {
     // SAFETY: the snapshot is valid and nothing else owns it.
     let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
 
-    let mut images = Vec::new();
+    let mut processes = Vec::new();
     // SAFETY: a zeroed PROCESSENTRY32W with its size set is what the first call expects.
     let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
     entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
     // SAFETY: the snapshot handle and the entry both outlive the calls.
     let mut more = unsafe { Process32FirstW(snapshot.as_raw_handle(), &mut entry) };
     while more != 0 {
-        images.extend(image_of(entry.th32ProcessID));
+        let id = entry.th32ProcessID;
+        processes.extend(image_of(id).map(|image| RunningProcess { id, image }));
         // SAFETY: as above.
         more = unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) };
     }
-    Ok(images)
+    Ok(processes)
 }
 
 /// `None` for a process that ended meanwhile or belongs to the system: neither is an
@@ -158,17 +240,17 @@ mod tests {
         .stdout(std::process::Stdio::null())
         .spawn()
         .expect("start the copy");
-        let running = running_apps(root.path(), &manifests);
+        let running = RunningApps::read(root.path(), &manifests);
         process.kill().expect("stop the copy");
         process.wait().expect("the copy ends");
 
-        assert_eq!(
-            running.expect("list"),
-            BTreeSet::from(["sleeper-two".to_string()])
-        );
-        assert_eq!(
-            running_apps(root.path(), &manifests).expect("list"),
-            BTreeSet::new()
+        let running = running.expect("list");
+        assert_eq!(running.ids().collect::<Vec<_>>(), ["sleeper-two"]);
+        assert!(running.is_running("sleeper-two") && !running.is_running_in("sleeper-two", "default"));
+        assert!(
+            RunningApps::read(root.path(), &manifests)
+                .expect("list")
+                .is_empty()
         );
     }
 }

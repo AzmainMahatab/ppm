@@ -6,6 +6,7 @@ pub mod paths;
 pub(crate) mod persist;
 pub mod process;
 pub mod registry;
+pub mod running;
 pub mod shell;
 pub mod startup;
 pub(crate) mod winstr;
@@ -75,6 +76,7 @@ pub unsafe extern "system" fn DllMain(
                 return FALSE;
             }
             paths::init_logger();
+            running::announce();
 
             tracing::info!("redirector.dll attached to process (PID: {})", std::process::id());
             if let Err(error) = corrected {

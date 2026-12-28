@@ -1,10 +1,11 @@
 use crate::core::arch::CpuArch;
 use crate::core::config::{AppDefinition, AppManifests};
+use crate::core::profiles::{ProfileId, Profiles};
 use crate::engine::runner::start_app;
 use crate::package::pe_info::is_console_executable;
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// How a launcher starts its application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,39 +23,114 @@ impl LaunchStyle {
     const ALL: [Self; 2] = [Self::Detached, Self::Attached];
 }
 
-/// The launcher script for one application id.
-///
-/// # Why CRLF
-/// cmd.exe reads batch files in CRLF line units; with bare LF it can mis-parse lines that
-/// follow a parenthesized block, which this script has.
-fn launcher_script(app_id: &str, style: LaunchStyle) -> String {
-    let run = match style {
-        LaunchStyle::Detached => format!("start \"\" \"%PPM_EXE%\" run {app_id} %*"),
-        LaunchStyle::Attached => format!("\"%PPM_EXE%\" run {app_id} %*\r\nexit /b %ERRORLEVEL%"),
-    };
-    format!(
-        "@echo off\r\n\
-         setlocal\r\n\
-         set \"PPM_EXE=%~dp0ppm.exe\"\r\n\
-         if not exist \"%PPM_EXE%\" (\r\n\
-         \x20   echo [ERROR] ppm.exe not found beside this launcher: %~dp0\r\n\
-         \x20   pause\r\n\
-         \x20   exit /b 1\r\n\
-         )\r\n\
-         {run}\r\n"
-    )
+/// A batch file in the root that starts one application in one profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Launcher<'a> {
+    app_id: &'a str,
+    /// `None` for whichever profile is the default when it runs.
+    profile: Option<&'a str>,
 }
 
-/// Opens an installed application from a program that has no console of its own.
+impl<'a> Launcher<'a> {
+    /// The application's launcher for `profile` of `profiles`.
+    fn new(app_id: &'a str, profile: &'a ProfileId, profiles: &Profiles) -> Self {
+        let is_default = profiles.default_profile().0 == profile;
+        Self {
+            app_id,
+            profile: (!is_default).then_some(profile.as_str()),
+        }
+    }
+
+    /// Ex: `firefox.bat`, and `firefox@work.bat` for a profile that is not the default. An id has
+    /// no `@`.
+    fn file_name(&self) -> String {
+        match self.profile {
+            None => format!("{}.bat", self.app_id),
+            Some(profile) => format!("{}@{profile}.bat", self.app_id),
+        }
+    }
+
+    fn from_file_name(name: &'a str) -> Option<Self> {
+        let stem = name.strip_suffix(".bat")?;
+        Some(match stem.split_once('@') {
+            None => Self {
+                app_id: stem,
+                profile: None,
+            },
+            Some((app_id, profile)) => Self {
+                app_id,
+                profile: Some(profile),
+            },
+        })
+    }
+
+    /// # Why CRLF
+    /// cmd.exe reads batch files in CRLF line units; with bare LF it can mis-parse lines that
+    /// follow a parenthesized block, which this script has.
+    fn script(&self, style: LaunchStyle) -> String {
+        let command = match self.profile {
+            None => format!("run {}", self.app_id),
+            Some(profile) => format!("run -p {profile} {}", self.app_id),
+        };
+        let run = match style {
+            LaunchStyle::Detached => format!("start \"\" \"%PPM_EXE%\" {command} %*"),
+            LaunchStyle::Attached => format!("\"%PPM_EXE%\" {command} %*\r\nexit /b %ERRORLEVEL%"),
+        };
+        format!(
+            "@echo off\r\n\
+             setlocal\r\n\
+             set \"PPM_EXE=%~dp0ppm.exe\"\r\n\
+             if not exist \"%PPM_EXE%\" (\r\n\
+             \x20   echo [ERROR] ppm.exe not found beside this launcher: %~dp0\r\n\
+             \x20   pause\r\n\
+             \x20   exit /b 1\r\n\
+             )\r\n\
+             {run}\r\n"
+        )
+    }
+
+    fn write(&self, root: &Path, app: &AppDefinition) -> Result<String> {
+        let name = self.file_name();
+        let path = root.join(&name);
+        fs::write(&path, self.script(launch_style(root, app)))
+            .with_context(|| format!("Failed to write launcher '{}'", path.display()))?;
+        Ok(name)
+    }
+
+    /// Removes the launcher, returning whether it was there.
+    ///
+    /// # Why only an exact match is removed
+    /// The launcher lives in the root beside anything else the user keeps there. A `.bat` file of
+    /// the same name that is not byte-for-byte what `ppm` writes is the user's, not ours, and is
+    /// left untouched.
+    fn remove(&self, root: &Path) -> Result<bool> {
+        let path = root.join(self.file_name());
+        let contents = fs::read(&path).with_context(|| format!("Failed to read '{}'", path.display()))?;
+        let is_generated = LaunchStyle::ALL
+            .iter()
+            .any(|&style| contents == self.script(style).as_bytes());
+        if is_generated {
+            fs::remove_file(&path).with_context(|| format!("Failed to remove '{}'", path.display()))?;
+        }
+        Ok(is_generated)
+    }
+}
+
+/// Opens an installed application in the default profile, from a program that has no console of its
+/// own.
 ///
 /// A console application opens in a new terminal through its launcher, and the terminal stays when
 /// the application ends: a command such as `gh` prints and exits, and its output would vanish
 /// with the window.
 pub fn open(root: &Path, app_id: &str, app: &AppDefinition) -> Result<()> {
     match launch_style(root, app) {
-        LaunchStyle::Detached => start_app(root, app_id, &[], LaunchStyle::Detached).map(drop),
+        LaunchStyle::Detached => start_app(root, None, app_id, &[], LaunchStyle::Detached).map(drop),
         LaunchStyle::Attached => {
-            let launcher = root.join(write_launcher(root, app_id, app)?);
+            let launcher = Launcher {
+                app_id,
+                profile: None,
+            };
+            let launcher = root.join(launcher.write(root, app)?);
             open_terminal(root, &launcher)
                 .with_context(|| format!("Failed to open a terminal for '{}'", app.name))
         }
@@ -101,10 +177,6 @@ fn open_terminal(root: &Path, launcher: &Path) -> std::io::Result<()> {
     }
 }
 
-fn launcher_path(root: &Path, app_id: &str) -> PathBuf {
-    root.join(format!("{app_id}.bat"))
-}
-
 /// The style an installed application's launcher needs, from its executable's PE subsystem.
 ///
 /// An executable whose headers cannot be read is launched detached - the style every launcher
@@ -127,53 +199,77 @@ fn launch_style(root: &Path, app: &AppDefinition) -> LaunchStyle {
     }
 }
 
-/// Removes `app_id`'s launcher, returning whether one was removed.
-///
-/// # Why only an exact match is removed
-/// The launcher lives in the root beside anything else the user keeps there. A `.bat` file of
-/// the same name that is not byte-for-byte what `ppm` writes is the user's, not ours, and is
-/// left untouched.
-pub fn remove_launcher(root: &Path, app_id: &str) -> Result<bool> {
-    let path = launcher_path(root, app_id);
-    let contents = match fs::read(&path) {
-        Ok(contents) => contents,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error).with_context(|| format!("Failed to read '{}'", path.display())),
-    };
-    let generated = LaunchStyle::ALL
-        .iter()
-        .any(|&style| contents == launcher_script(app_id, style).as_bytes());
-    if !generated {
-        tracing::warn!(
-            "Leaving '{}' in place: it is not a launcher ppm generated",
-            path.display()
-        );
-        return Ok(false);
+/// Writes one application's launcher for `profile`, or the default one, and returns its file name.
+pub fn write_launcher(
+    root: &Path,
+    profile: Option<&str>,
+    app_id: &str,
+    app: &AppDefinition,
+) -> Result<String> {
+    let profiles = Profiles::read(root)?;
+    let (id, profile) = profiles.select(profile)?;
+    if !profile.uses(app_id) {
+        bail!("'{app_id}' is not in the profile '{id}'. Run 'ppm install -p {id} {app_id}' first");
     }
-    fs::remove_file(&path).with_context(|| format!("Failed to remove '{}'", path.display()))?;
-    Ok(true)
+    Launcher::new(app_id, id, &profiles).write(root, app)
 }
 
-/// Writes one application's launcher and returns its file name.
-pub fn write_launcher(root: &Path, app_id: &str, app: &AppDefinition) -> Result<String> {
-    let path = launcher_path(root, app_id);
-    fs::write(&path, launcher_script(app_id, launch_style(root, app)))
-        .with_context(|| format!("Failed to write launcher '{}'", path.display()))?;
-    Ok(format!("{app_id}.bat"))
-}
-
-/// Brings the root's launchers in line with what is installed: one for every installed
-/// application, and none - among those ppm generated - for an application that is not.
+/// Brings the root's launchers in line with what is installed: one for every installed application
+/// of every profile, and no other among those ppm generated.
 pub fn generate_launchers(root: &Path, manifests: &AppManifests) -> Result<Vec<String>> {
-    let mut generated = Vec::new();
-    for (app_id, app) in &manifests.apps {
-        if app.executable.is_some() && app.is_installed_any_arch(root) {
-            generated.push(write_launcher(root, app_id, app)?);
-        } else if remove_launcher(root, app_id)? {
-            tracing::info!("✓ Removed launcher {app_id}.bat: '{app_id}' is no longer installed");
+    let profiles = Profiles::read(root)?;
+    let wanted = wanted_launchers(root, manifests, &profiles);
+    remove_stale(root, &wanted)?;
+    wanted
+        .iter()
+        .map(|launcher| launcher.write(root, &manifests.apps[launcher.app_id]))
+        .collect()
+}
+
+/// Removes the launchers ppm generated for what a profile no longer uses or is not installed.
+pub fn remove_stale_launchers(root: &Path, manifests: &AppManifests) -> Result<()> {
+    let profiles = Profiles::read(root)?;
+    remove_stale(root, &wanted_launchers(root, manifests, &profiles))
+}
+
+fn wanted_launchers<'a>(root: &Path, manifests: &AppManifests, profiles: &'a Profiles) -> Vec<Launcher<'a>> {
+    let is_startable = |app_id: &str| {
+        manifests
+            .apps
+            .get(app_id)
+            .is_some_and(|app| app.executable.is_some() && app.is_installed_any_arch(root))
+    };
+    profiles
+        .profiles
+        .iter()
+        .flat_map(|(id, profile)| {
+            profile
+                .apps
+                .iter()
+                .filter(|app_id| is_startable(app_id))
+                .map(|app_id| Launcher::new(app_id, id, profiles))
+        })
+        .collect()
+}
+
+fn remove_stale(root: &Path, wanted: &[Launcher<'_>]) -> Result<()> {
+    let unreadable = || format!("Failed to read '{}'", root.display());
+    for entry in fs::read_dir(root).with_context(unreadable)? {
+        let name = entry.with_context(unreadable)?.file_name();
+        let stale = name
+            .to_str()
+            .and_then(Launcher::from_file_name)
+            .filter(|found| !wanted.contains(found));
+        if let Some(launcher) = stale
+            && launcher.remove(root)?
+        {
+            tracing::info!(
+                "✓ Removed launcher {}: it has nothing to start",
+                launcher.file_name()
+            );
         }
     }
-    Ok(generated)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -195,6 +291,26 @@ mod tests {
     const GUI: u16 = 2;
     const CONSOLE: u16 = 3;
 
+    /// A root whose `profiles` all use the tool. The first is the default.
+    fn root_with(profiles: &[&str]) -> tempfile::TempDir {
+        let root = tempfile::tempdir().expect("root");
+        set_profiles(root.path(), profiles);
+        root
+    }
+
+    fn set_profiles(root: &Path, profiles: &[&str]) {
+        let entries: serde_json::Map<String, serde_json::Value> = profiles
+            .iter()
+            .map(|id| (id.to_string(), json!({"apps": ["tool"]})))
+            .collect();
+        fs::create_dir_all(root.join(".ppm")).expect(".ppm");
+        fs::write(
+            root.join(".ppm/profiles.json"),
+            json!({"default": profiles[0], "profiles": entries}).to_string(),
+        )
+        .expect("profiles.json");
+    }
+
     /// Installs, as the manifest's x64 tool, an executable of the given PE subsystem.
     fn install(root: &Path, subsystem: u16) {
         let dir = root.join("Apps").join("x64").join("Tool");
@@ -204,7 +320,7 @@ mod tests {
 
     #[test]
     fn a_console_tool_runs_attached_and_returns_its_exit_code() {
-        let root = tempfile::tempdir().unwrap();
+        let root = root_with(&["main"]);
         install(root.path(), CONSOLE);
 
         let manifests = manifest("tool.exe");
@@ -227,7 +343,7 @@ mod tests {
 
     #[test]
     fn a_gui_application_is_started_detached() {
-        let root = tempfile::tempdir().unwrap();
+        let root = root_with(&["main"]);
         install(root.path(), GUI);
 
         generate_launchers(root.path(), &manifest("tool.exe")).unwrap();
@@ -243,7 +359,7 @@ mod tests {
     /// launcher that could only fail.
     #[test]
     fn a_launcher_for_an_application_no_longer_installed_is_removed() {
-        let root = tempfile::tempdir().unwrap();
+        let root = root_with(&["main"]);
         install(root.path(), GUI);
         let manifests = manifest("tool.exe");
         generate_launchers(root.path(), &manifests).unwrap();
@@ -256,11 +372,11 @@ mod tests {
 
     #[test]
     fn only_a_launcher_ppm_generated_is_removed() {
-        let root = tempfile::tempdir().expect("tempdir");
+        let root = root_with(&["main"]);
         let user_script = root.path().join("tool.bat");
         fs::write(&user_script, b"@echo off\r\necho the user's own script\r\n").unwrap();
 
-        assert!(!remove_launcher(root.path(), "tool").unwrap());
+        remove_stale_launchers(root.path(), &manifest("tool.exe")).unwrap();
         assert!(
             user_script.exists(),
             "a same-named file ppm did not write is left alone"
@@ -269,9 +385,29 @@ mod tests {
         // Generating over it is a deliberate `ppm link`, after which it is ours to remove.
         install(root.path(), GUI);
         generate_launchers(root.path(), &manifest("tool.exe")).unwrap();
-        assert!(remove_launcher(root.path(), "tool").unwrap());
+        fs::remove_dir_all(root.path().join("Apps")).unwrap();
+        remove_stale_launchers(root.path(), &manifest("tool.exe")).unwrap();
         assert!(!user_script.exists());
+    }
 
-        assert!(!remove_launcher(root.path(), "absent").unwrap());
+    #[test]
+    fn each_profile_has_launchers_of_its_own_and_the_default_ones_name_none() {
+        let root = root_with(&["main", "work"]);
+        let root = root.path();
+        install(root, GUI);
+        let manifests = manifest("tool.exe");
+        let text = |name: &str| fs::read_to_string(root.join(name)).expect("launcher");
+
+        assert_eq!(
+            generate_launchers(root, &manifests).unwrap(),
+            ["tool.bat", "tool@work.bat"]
+        );
+        assert!(text("tool.bat").contains(" run tool %*"));
+        assert!(text("tool@work.bat").contains(" run -p work tool %*"));
+
+        // The other profile becomes the default, and the first one is gone.
+        set_profiles(root, &["work"]);
+        assert_eq!(generate_launchers(root, &manifests).unwrap(), ["tool.bat"]);
+        assert!(!root.join("tool@work.bat").exists());
     }
 }

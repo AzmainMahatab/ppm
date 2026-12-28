@@ -6,16 +6,12 @@ use ppm::package::removal;
 
 use ppm::core::app_list::AppList;
 
-pub(crate) fn run(root: &Path, app: &str, arch: ArchTarget) -> anyhow::Result<()> {
+pub(crate) fn run(root: &Path, app: &str, profile: Option<&str>, arch: ArchTarget) -> anyhow::Result<()> {
     let manifests = AppList::read(root)?.manifests;
-    removal::uninstall(root, &manifests, app, &arch.resolve())?;
-
-    let app_def = manifests
-        .apps
-        .get(app)
-        .expect("invariant: uninstall succeeded, so the app is defined");
-    if !app_def.is_installed_any_arch(root) && launcher::remove_launcher(root, app)? {
-        tracing::info!("✓ Removed launcher {app}.bat");
+    match profile {
+        Some(profile) => removal::remove_from_profile(root, &manifests, profile, app)?,
+        None => removal::uninstall(root, &manifests, app, &arch.resolve()).map(drop)?,
     }
+    launcher::remove_stale_launchers(root, &manifests)?;
     Ok(())
 }

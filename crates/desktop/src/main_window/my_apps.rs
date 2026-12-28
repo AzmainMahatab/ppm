@@ -87,7 +87,7 @@ impl MainWindow {
 
     fn render_tile(&self, app: &App, installed: &Installed, cx: &mut Context<'_, Self>) -> AnyElement {
         let id = app.id.clone();
-        let is_running = self.is_running(&app.id);
+        let is_running = self.is_open(&app.id);
         let menu = AppMenu::new(self, app, installed, cx);
         let theme = cx.theme();
         let tile = v_flex()
@@ -167,7 +167,7 @@ impl MainWindow {
             ("Opening".into(), theme.primary)
         } else if let Some(version) = self.newer_version(&app.id) {
             (format!("Update to {version}").into(), theme.primary)
-        } else if self.is_running(&app.id) {
+        } else if self.is_open(&app.id) {
             ("Running".into(), theme.muted_foreground)
         } else if let Some(withheld) = &app.withheld {
             (withheld.clone(), theme.muted_foreground)

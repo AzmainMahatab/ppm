@@ -17,20 +17,23 @@ At DLL attach the engine proactively calls
 `SetCurrentProcessExplicitAppUserModelID` with:
 
 ```
-PPM.Portable.<root-hash-16hex>.<identity>
+PPM.Portable.<root-hash-16hex>.<profile-hash-16hex>.<identity>
 ```
 
 * `root-hash` = FNV-1a-64 over the canonicalized, lowercased deployment root.
+* `profile-hash` = the same over the lowercased profile id. Added on 2026-12-28 with profiles
+  ([ADR-015](015-profiles-share-programs-not-state.md)): two profiles run the same application as
+  two separate ones, and their windows must not share a taskbar button.
 * `identity` = the runner-injected application name (`PPM_APP_NAME`), falling
   back to the executable stem.
 
 App-initiated `SetCurrentProcessExplicitAppUserModelID` calls are intercepted and
-re-parented into the same `PPM.Portable.<hash>` namespace, preserving the
-application's suffix but never letting it escape the deployment scope.
+re-parented into the same namespace, preserving the
+application's suffix but never letting it escape the profile.
 
 ## Consequences
 
-* Two deployment roots of the same application always group separately.
+* The same application in two deployment roots or two profiles always groups separately.
 * A host-installed copy and a portable copy never merge.
 * Per Microsoft's documentation, an explicit `AppUserModelID` is the only
   guaranteed taskbar grouping mechanism — hence it is established before any

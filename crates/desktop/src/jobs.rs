@@ -13,11 +13,11 @@ use gpui_kit::SharedString;
 use ppm::core::app_list::AppList;
 use ppm::core::arch::CpuArch;
 use ppm::core::config::AppDefinition;
-use ppm::engine::launcher::generate_launchers;
+use ppm::engine::launcher::remove_stale_launchers;
 use ppm::package::http::HttpClients;
 use ppm::package::install::{
-    Cancelled, CycleStep, InstallObserver, InstallOutcome, InstallStage, ReinstallPolicy, UpdateTarget,
-    install, run_install_cycle, update_plan,
+    Cancelled, CycleStep, InstallObserver, InstallOutcome, InstallRequest, InstallStage, ReinstallPolicy,
+    UpdateTarget, install, update, update_plan,
 };
 use ppm::package::removal;
 
@@ -100,9 +100,12 @@ impl Job {
             &clients,
             root,
             list,
-            &self.app_id,
-            &[arch],
-            ReinstallPolicy::SkipWhenCurrent,
+            &InstallRequest {
+                app: &self.app_id,
+                archs: &[arch],
+                profile: None,
+                policy: ReinstallPolicy::SkipWhenCurrent,
+            },
             reporter,
         )
     }
@@ -110,24 +113,18 @@ impl Job {
     fn update(&self, root: &Path, list: &AppList, reporter: &Reporter) -> Result<()> {
         let target = UpdateTarget::App(&self.app_id);
         let plan = update_plan(root, list, target, CpuArch::all())?;
-        self.run_cycle(root, list, &plan, reporter)
-    }
-
-    fn run_cycle(&self, root: &Path, list: &AppList, plan: &[CycleStep], reporter: &Reporter) -> Result<()> {
-        let clients = HttpClients::from_environment()?;
-        run_install_cycle(
-            &clients,
+        update(
+            &HttpClients::from_environment()?,
             root,
             &list.manifests,
-            plan,
-            ReinstallPolicy::SkipWhenCurrent,
+            &plan,
             reporter,
         )
     }
 
     fn uninstall(&self, root: &Path, list: &AppList) -> Result<()> {
         removal::uninstall(root, &list.manifests, &self.app_id, CpuArch::all())?;
-        generate_launchers(root, &list.manifests).map(drop)
+        remove_stale_launchers(root, &list.manifests)
     }
 }
 

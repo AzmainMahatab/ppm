@@ -6,7 +6,7 @@ use ppm::package::http::HttpClients;
 use crate::cli::progress::ConsoleProgress;
 use ppm::core::app_list::AppList;
 use ppm::package::catalog::{self, CatalogSource};
-use ppm::package::install::{ReinstallPolicy, UpdateTarget, run_install_cycle, update_plan};
+use ppm::package::install::{UpdateTarget, update, update_plan};
 
 /// Refreshes installed applications to their latest release; `app` is `None` for `--all`.
 pub(crate) fn run(root: &Path, app: Option<&str>, arch: Option<ArchTarget>) -> anyhow::Result<()> {
@@ -25,12 +25,11 @@ pub(crate) fn run(root: &Path, app: Option<&str>, arch: Option<ArchTarget>) -> a
         );
         return Ok(());
     }
-    run_install_cycle(
+    update(
         &clients,
         root,
         &list.manifests,
         &plan,
-        ReinstallPolicy::SkipWhenCurrent,
         &ConsoleProgress::default(),
     )?;
 

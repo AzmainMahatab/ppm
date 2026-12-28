@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::core::arch::CpuArch;
 use crate::core::config::AppManifests;
 use crate::core::layout::PortableLayout;
+use crate::core::profiles::Profiles;
 use crate::engine::profiles;
 use crate::package::extractor::{remove_tree_if_present, swap_paths_for};
 
@@ -68,9 +69,31 @@ pub fn uninstall(
         tracing::info!("✓ Removed {} [{arch}]", app.name);
     }
     if !app.is_installed_any_arch(root) {
-        profiles::disable(root, app_id)?;
+        profiles::disable(root, None, app_id)?;
     }
     Ok(installed)
+}
+
+/// Takes `app_id` out of one profile, and uninstalls it when no other profile uses it. What it
+/// saved in the profile stays.
+pub fn remove_from_profile(root: &Path, manifests: &AppManifests, profile: &str, app_id: &str) -> Result<()> {
+    profiles::prepare(root)?;
+    let all = Profiles::read(root)?;
+    let (id, chosen) = all.select(Some(profile))?;
+    if !chosen.uses(app_id) {
+        bail!("'{app_id}' is not in the profile '{id}'");
+    }
+    let is_used_elsewhere = all.users_of(app_id).any(|user| user != id);
+    let is_installed = manifests
+        .apps
+        .get(app_id)
+        .is_some_and(|app| app.is_installed_any_arch(root));
+    if is_installed && !is_used_elsewhere {
+        return uninstall(root, manifests, app_id, CpuArch::all()).map(drop);
+    }
+    profiles::disable(root, Some(profile), app_id)?;
+    tracing::info!("✓ Took '{app_id}' out of the profile '{id}'");
+    Ok(())
 }
 
 /// The installed applications that declare `app_id` as a dependency on `arch`.
@@ -174,9 +197,7 @@ mod tests {
         fs::create_dir_all(&app_dir).unwrap();
         fs::write(app_dir.join(exe), b"MZ").unwrap();
         fs::create_dir_all(root.join(".ppm")).unwrap();
-        crate::core::profiles::Profiles::with_default(Vec::new())
-            .write(root)
-            .unwrap();
+        Profiles::with_default(Vec::new()).write(root).unwrap();
     }
 
     #[test]
@@ -212,6 +233,34 @@ mod tests {
         uninstall(root.path(), &manifest(), "app", &[CpuArch::X64]).unwrap();
         uninstall(root.path(), &manifest(), "lib", &[CpuArch::X64]).unwrap();
         assert!(!root.path().join("Apps/x64/Lib").exists());
+    }
+
+    #[test]
+    fn a_program_is_removed_with_the_last_profile_that_uses_it() {
+        let root = tempfile::tempdir().expect("root");
+        let root = root.path();
+        install(root, "Dir", "app.exe", "x64");
+        std::fs::write(
+            root.join(".ppm/profiles.json"),
+            r#"{"default": "a", "profiles": {"a": {"apps": ["app"]}, "b": {"apps": ["app"]}, "c": {"apps": []}}}"#,
+        )
+        .expect("profiles.json");
+        let program = root.join("Apps/x64/Dir/app.exe");
+        let remove = |profile| remove_from_profile(root, &manifest(), profile, "app");
+        let users = || {
+            let profiles = Profiles::read(root).expect("profiles");
+            let users: Vec<String> = profiles.users_of("app").map(ToString::to_string).collect();
+            users
+        };
+
+        assert!(remove("c").is_err(), "it does not use the application");
+        remove("a").expect("another profile keeps it");
+        assert!(program.is_file());
+        assert_eq!(users(), ["b"]);
+
+        remove("b").expect("the last profile");
+        assert!(!program.exists());
+        assert!(users().is_empty());
     }
 
     #[test]

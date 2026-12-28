@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
+use portable_profile::color_of;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -151,11 +152,16 @@ impl TryFrom<String> for BadgeColor {
     type Error = anyhow::Error;
 
     fn try_from(text: String) -> Result<Self> {
-        let digits = text.strip_prefix('#').unwrap_or_default();
-        if digits.len() != 6 || !digits.chars().all(|digit| digit.is_ascii_hexdigit()) {
+        if text.strip_prefix('#').and_then(color_of).is_none() {
             bail!("'{text}' is not a colour of the form #rrggbb");
         }
         Ok(Self(text))
+    }
+}
+
+impl BadgeColor {
+    fn rgb(&self) -> [u8; 3] {
+        color_of(&self.0[1..]).expect("invariant: checked when the colour was read")
     }
 }
 
@@ -174,7 +180,7 @@ impl TryFrom<String> for BadgeLabel {
     type Error = anyhow::Error;
 
     fn try_from(text: String) -> Result<Self> {
-        if !(1..=2).contains(&text.chars().count()) {
+        if !(1..=2).contains(&text.chars().count()) || text.chars().any(char::is_control) {
             bail!("The badge label '{text}' must have 1 or 2 characters");
         }
         Ok(Self(text))
@@ -184,6 +190,12 @@ impl TryFrom<String> for BadgeLabel {
 impl From<BadgeLabel> for String {
     fn from(label: BadgeLabel) -> Self {
         label.0
+    }
+}
+
+impl Profile {
+    pub fn uses(&self, app_id: &str) -> bool {
+        self.apps.iter().any(|enabled| enabled == app_id)
     }
 }
 
@@ -223,11 +235,27 @@ impl Profiles {
             .expect("invariant: the default profile was checked when the file was read")
     }
 
-    pub fn default_profile_mut(&mut self) -> &mut Profile {
-        let id = self.default_id().to_string();
-        self.profiles
-            .get_mut(id.as_str())
-            .expect("invariant: the default profile was checked when the file was read")
+    /// The profile named `id`, or the default one.
+    pub fn select(&self, id: Option<&str>) -> Result<(&ProfileId, &Profile)> {
+        match id {
+            None => Ok(self.default_profile()),
+            Some(id) => self.profiles.get_key_value(id).ok_or_else(|| {
+                let known: Vec<&str> = self.profiles.keys().map(ProfileId::as_str).collect();
+                anyhow!(
+                    "No profile '{id}' in .ppm/profiles.json. There {}: {}",
+                    if known.len() == 1 { "is" } else { "are" },
+                    known.join(", ")
+                )
+            }),
+        }
+    }
+
+    pub fn select_mut(&mut self, id: Option<&str>) -> Result<&mut Profile> {
+        let id = self.select(id)?.0.clone();
+        Ok(self
+            .profiles
+            .get_mut(&id)
+            .expect("invariant: the profile was just found"))
     }
 
     fn default_id(&self) -> &str {
@@ -246,6 +274,14 @@ impl Profiles {
             }
         }
         Ok(())
+    }
+
+    /// The ids of the profiles that use `app_id`.
+    pub fn users_of(&self, app_id: &str) -> impl Iterator<Item = &ProfileId> {
+        self.profiles
+            .iter()
+            .filter(move |(_, profile)| profile.uses(app_id))
+            .map(|(id, _)| id)
     }
 
     /// What is wrong with the profiles, given the applications there are.
@@ -276,6 +312,17 @@ fn app_problem(list: &AppList, app_id: &str) -> Option<String> {
 }
 
 impl Badge {
+    /// The badge as the engine draws it.
+    pub fn resolve(&self, root: &Path) -> portable_profile::Badge {
+        match self {
+            Self::Color(ColorBadge { color, label }) => portable_profile::Badge::Disc {
+                color: color.rgb(),
+                label: label.clone().map(String::from).unwrap_or_default(),
+            },
+            Self::Icon(IconBadge { icon }) => portable_profile::Badge::Icon(root.join(icon.as_path())),
+        }
+    }
+
     fn problem(&self) -> Option<String> {
         let Self::Icon(IconBadge { icon }) = self else {
             return None;
@@ -321,6 +368,16 @@ mod tests {
         assert_eq!(
             (id.as_str(), profile.apps.as_slice()),
             ("work", &["vscode".to_string()][..])
+        );
+        assert_eq!(profiles.select(None).expect("default").0.as_str(), "work");
+        assert_eq!(
+            profiles.select(Some("personal")).expect("named").0.as_str(),
+            "personal"
+        );
+        let error = profiles.select(Some("absent")).expect_err("no such profile");
+        assert!(
+            error.to_string().ends_with("There are: personal, work"),
+            "{error}"
         );
     }
 

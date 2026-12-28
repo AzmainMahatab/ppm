@@ -474,6 +474,80 @@ fn each_profile_keeps_what_its_applications_save_to_itself() {
     assert!(!report("empty").exists(), "it was started");
 }
 
+/// All profiles run the same files, so what runs where has to come from the processes themselves.
+#[test]
+#[cfg(windows)]
+fn an_application_runs_in_two_profiles_at_once_and_each_is_told_apart() {
+    use ppm::engine::running::RunningApps;
+
+    /// Ends the application, which outlives the `ppm` that started it, also when the test fails.
+    struct Running(std::process::Child);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let id = self.0.id().to_string();
+            let ended = Command::new("taskkill").args(["/T", "/F", "/PID", &id]).output();
+            println!("ending ppm {id} and what it started: {ended:?}");
+            println!("{:?}", self.0.wait());
+        }
+    }
+
+    const LIMIT: Duration = Duration::from_secs(60);
+    let env = TestEnvironment::new();
+    let folder = env.root().join("Apps").join(env.arch).join("Pinger");
+    fs::create_dir_all(&folder).expect("the application's folder");
+    let system = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot")).join("System32");
+    fs::copy(system.join("PING.EXE"), folder.join("pinger.exe")).expect("copy ping");
+    env.write_manifest(
+        r#"{ "apps": { "pinger": {
+            "name": "Pinger", "target_dir": "Pinger", "executable": "pinger.exe",
+            "version_check": { "type": "github_release", "repo": "owner/repo" }, "package": { "type": "zip" }
+        } } }"#,
+    );
+    env.write_profiles(&serde_json::json!({
+        "default": "work",
+        "profiles": {"work": {"apps": ["pinger"]}, "personal": {"apps": ["pinger"]}, "other": {"apps": ["pinger"]}}
+    }));
+    let start = |options: &[&str]| {
+        Running(
+            Command::new(env.root().join("ppm.exe"))
+                .arg("run")
+                .args(options)
+                .args(["pinger", "-n", "300", "127.0.0.1"])
+                .current_dir(env.root())
+                .env("PPM_ROOT", env.root())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .expect("start ppm"),
+        )
+    };
+    let manifests = ppm::core::app_list::AppList::read(env.root())
+        .expect("apps")
+        .manifests;
+    let runs_in = || {
+        let running = RunningApps::read(env.root(), &manifests).expect("running applications");
+        ["work", "personal", "other"].map(|profile| running.is_running_in("pinger", profile))
+    };
+    let wait_until = |expected: [bool; 3]| {
+        let started = Instant::now();
+        while runs_in() != expected {
+            assert!(
+                started.elapsed() < LIMIT,
+                "{:?} instead of {expected:?}",
+                runs_in()
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+
+    let in_default = start(&[]);
+    let in_personal = start(&["-p", "personal"]);
+    wait_until([true, true, false]);
+    drop(in_default);
+    wait_until([false, true, false]);
+    drop(in_personal);
+    wait_until([false, false, false]);
+}
+
 /// Applications are carried to PCs where the user has no administrator rights, so one that demands
 /// them starts without, whether `ppm` itself has them or not, and so does what an application starts.
 #[test]

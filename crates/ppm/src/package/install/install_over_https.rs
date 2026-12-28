@@ -163,9 +163,12 @@ fn install_fetches_the_latest_release_over_https_and_swaps_it_in() {
             &trusting_the_test_server(),
             root.path(),
             &list,
-            APP_ID,
-            &[arch],
-            ReinstallPolicy::SkipWhenCurrent,
+            &super::InstallRequest {
+                app: APP_ID,
+                archs: &[arch],
+                profile: None,
+                policy: ReinstallPolicy::SkipWhenCurrent,
+            },
             &notebook,
         )
         .expect("install cycle succeeds against the local release host");

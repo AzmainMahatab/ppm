@@ -50,6 +50,10 @@ pub(crate) enum Commands {
     /// Launch an application, keeping its state in this folder
     #[command(disable_help_flag = true)]
     Run {
+        /// Profile to start it in (defaults to the default of profiles.json)
+        #[arg(short, long)]
+        profile: Option<String>,
+
         // How a `ppm` started as administrator for a windowed application is told that its own
         // console is hidden and not meant for the application.
         #[arg(long, hide = true)]
@@ -82,6 +86,10 @@ pub(crate) enum Commands {
         #[arg(short, long)]
         arch: Option<ArchTarget>,
 
+        /// Profile to install it for (defaults to the default of profiles.json)
+        #[arg(short, long)]
+        profile: Option<String>,
+
         /// Reinstall even when the installed version is already current
         #[arg(short, long)]
         force: bool,
@@ -105,13 +113,22 @@ pub(crate) enum Commands {
     /// Generate or refresh 1-click .bat launchers in the root directory
     #[command(alias = "create-launchers")]
     Link {
-        /// Specific application identifier, or 'all'
+        /// Specific application identifier, or 'all' for every application of every profile
         #[arg(default_value = "all")]
         app: String,
+
+        /// Profile the application's launcher starts it in (defaults to the default of
+        /// profiles.json)
+        #[arg(short, long, requires = "app")]
+        profile: Option<String>,
     },
 
     /// List all configured applications and their dynamic installation status
     List {
+        /// Show only the applications of this profile
+        #[arg(short, long)]
+        profile: Option<String>,
+
         /// Target CPU architecture (x64, arm64, or all)
         #[arg(short, long, default_value = "all")]
         arch: ArchTarget,
@@ -128,6 +145,10 @@ pub(crate) enum Commands {
         /// Application identifier to remove
         app: String,
 
+        /// Take it out of this profile only; the program is removed once no profile uses it
+        #[arg(short, long, conflicts_with = "arch")]
+        profile: Option<String>,
+
         /// Architecture to remove (x64, arm64, or all)
         #[arg(short, long, default_value = "all")]
         arch: ArchTarget,
@@ -141,16 +162,28 @@ pub(crate) enum Commands {
 /// code: the launched application's own code for `run`, zero for every other command.
 pub(crate) fn execute(command: &Commands, root: &Path) -> anyhow::Result<ExitCode> {
     match command {
-        Commands::Run { app, args, detached } => return commands::run::run(root, app, args, *detached),
+        Commands::Run {
+            profile,
+            app,
+            args,
+            detached,
+        } => return commands::run::run(root, profile.as_deref(), app, args, *detached),
         Commands::Init => commands::init::run(root),
         Commands::Check { arch } => commands::check::run(root, *arch),
-        Commands::Install { app, arch, force } => commands::install::run(root, app, *arch, *force),
+        Commands::Install {
+            app,
+            arch,
+            profile,
+            force,
+        } => commands::install::run(root, app, *arch, profile.as_deref(), *force),
         Commands::Update { app, all: _, arch } => commands::update::run(root, app.as_deref(), *arch),
-        Commands::Link { app } => commands::link::run(root, app),
-        Commands::List { arch } => commands::list::run(root, *arch),
+        Commands::Link { app, profile } => commands::link::run(root, app, profile.as_deref()),
+        Commands::List { profile, arch } => commands::list::run(root, profile.as_deref(), *arch),
         Commands::Schema => commands::schema::run(root),
         Commands::Validate => commands::validate::run(root),
-        Commands::Uninstall { app, arch } => commands::uninstall::run(root, app, *arch),
+        Commands::Uninstall { app, profile, arch } => {
+            commands::uninstall::run(root, app, profile.as_deref(), *arch)
+        }
         Commands::Clean => commands::clean::run(root),
     }?;
     Ok(ExitCode::SUCCESS)

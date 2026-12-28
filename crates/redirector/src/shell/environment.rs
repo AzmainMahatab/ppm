@@ -9,7 +9,8 @@ use crate::detour::{guard_detour, hook_export, load_trampoline, try_load_trampol
 use crate::winstr::{ansi_to_string, to_ansi, to_wide, wide_to_string};
 use crate::{BOOL, FALSE, TRUE};
 use portable_profile::{
-    HOST_FOLDER_VARIABLES, PROFILE_DIR_VARIABLE, PROFILE_VARIABLE, PortableProfile, ROOT_VARIABLE,
+    BADGE_VARIABLE, HOST_FOLDER_VARIABLES, PROFILE_DIR_VARIABLE, PROFILE_VARIABLE, PortableProfile,
+    ROOT_VARIABLE,
 };
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -22,7 +23,8 @@ use windows_sys::Win32::System::Environment::DestroyEnvironmentBlock;
 
 /// Variables of this process that the engine of a child reads, and the two that name the machine's
 /// data folder, which a catalog entry may set.
-const CARRIED_VARIABLES: [&str; 6] = [
+const CARRIED_VARIABLES: [&str; 7] = [
+    BADGE_VARIABLE,
     ROOT_VARIABLE,
     PROFILE_VARIABLE,
     PROFILE_DIR_VARIABLE,

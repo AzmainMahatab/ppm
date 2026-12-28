@@ -154,13 +154,13 @@ gh attestation verify ppm-v0.1.0-windows-x64.zip --repo AzmainMahatab/ppm
 | :--- | :--- |
 | `ppm.exe init` | Idempotent: redeploys the engine DLL, regenerates the schemas and downloads the catalog; never overwrites your `apps.json` or `profiles.json`. Scaffolds `.ppm/lib/`, `.ppm/cache/`, `.ppm/logs/`, `Apps/x64/`, `Apps/arm64/` and the default profile's folder. |
 | `ppm.exe check [--arch <x64\|arm64\|all>]` | Downloads the current catalog, then queries remote release endpoints for the latest versions. |
-| `ppm.exe install <app\|all> [--arch <x64\|arm64\|all>] [--force]` | Downloads and installs applications, resolving dependency DAGs. An application already at the latest release is left alone; `--force` reinstalls it regardless. What you asked for is added to the default profile. |
+| `ppm.exe install <app\|all> [--arch <x64\|arm64\|all>] [-p <profile>] [--force]` | Downloads and installs applications, resolving dependency DAGs. An application already at the latest release is left alone; `--force` reinstalls it regardless. What you asked for is added to the default profile, or the one you name. |
 | `ppm.exe update <app\|--all> [--arch <x64\|arm64\|all>]` | Upgrades already-installed applications to the latest upstream release - one named app, or every installed app with `--all`. Never installs anything new; a named app that is not installed is an error pointing at `install`. |
-| `ppm.exe run <app> [args...]` | Auto-detects host architecture and launches the app in the default profile, with its state kept there. It runs without administrator rights, even where it demands them; `"administrator": true` in its entry makes Windows ask for them. |
-| `ppm.exe list [--arch <x64\|arm64\|all>]` | Lists all configured apps and dynamic presence status across architectures. |
-| `ppm.exe uninstall <app> [--arch <x64\|arm64\|all>]` | Removes an installed application (all architectures by default), refusing while an installed application depends on it; once no copy remains, removes its launcher and takes it out of every profile. What it saved stays. |
+| `ppm.exe run [-p <profile>] <app> [args...]` | Auto-detects host architecture and launches the app in the default profile or the one you name, with its state kept there. It runs without administrator rights, even where it demands them; `"administrator": true` in its entry makes Windows ask for them. |
+| `ppm.exe list [-p <profile>] [--arch <x64\|arm64\|all>]` | Lists all configured apps, or those of one profile: whether they are installed, which profiles use them, and where they are running. |
+| `ppm.exe uninstall <app> [--arch <x64\|arm64\|all>]` | Removes an installed application (all architectures by default), refusing while an installed application depends on it; once no copy remains, removes its launcher and takes it out of every profile. What it saved stays. `ppm.exe uninstall -p <profile> <app>` takes it out of one profile, and removes the program when no other profile uses it. |
 | `ppm.exe clean` | Empties `.ppm/cache` and removes the staging/retired folders an interrupted install leaves beside an application. |
-| `ppm.exe link [app\|all]` | Generates 1-click `.bat` root launchers for installed apps - console apps run attached and return their exit code, GUI apps start detached - and removes ppm-generated launchers of apps no longer installed. |
+| `ppm.exe link [app\|all] [-p <profile>]` | Generates 1-click `.bat` root launchers for the installed apps of every profile, `<app>.bat` for the default one and `<app>@<profile>.bat` for the others - console apps run attached and return their exit code, GUI apps start detached - and removes ppm-generated launchers of apps no longer installed or used. |
 | `ppm.exe schema` | Regenerates the JSON Schemas (`apps.schema.json`, `profiles.schema.json`) via `schemars`. |
 | `ppm.exe -v <command>` / `ppm.exe -q <command>` | Show debug messages / only warnings and errors on the console (given before the command). |
 | `ppm.exe validate` | Validates `apps.json` together with the catalog: strict field parsing, install-relative paths, defined and acyclic dependencies. Then `profiles.json`: the default profile exists, and every application in a profile is known and can be started. |
@@ -178,6 +178,7 @@ its own settings, sign-ins and files under `Profiles/<id>/`:
   "default": "work", // the profile used; "default" when left out
   "profiles": {
     "work": {
+      "badge": { "color": "#2563eb", "label": "W" }, // on its taskbar buttons; or { "icon": "work.ico" }
       "apps": ["vscode", "firefox"],
       "env": { "GIT_AUTHOR_EMAIL": "me@company.com" } // {root}, {profile}, {home} and {arch} expand
     },
@@ -185,6 +186,9 @@ its own settings, sign-ins and files under `Profiles/<id>/`:
   }
 }
 ```
+
+`ppm run -p personal firefox`, or the launcher `firefox@personal.bat`, starts an application in another profile
+than the default one, also while it runs in that one.
 
 A folder from an older `ppm` becomes the profile `default` by itself. Close its applications before the
 first start with the new version. [SPEC.md](SPEC.md#23-profiles) has the details.

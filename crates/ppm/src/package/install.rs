@@ -9,6 +9,7 @@ use std::path::Path;
 use crate::core::app_list::AppList;
 use crate::core::arch::CpuArch;
 use crate::core::config::{AppDefinition, AppManifests, PackageKind};
+use crate::core::profiles::Profiles;
 use crate::engine;
 use crate::package;
 use crate::package::downloader::DownloadProgress;
@@ -312,18 +313,35 @@ pub fn install_plan(list: &AppList, app: &str, archs: &[CpuArch]) -> anyhow::Res
         .collect())
 }
 
-/// Installs `app` (or every application on offer) with its dependencies and puts what was asked for
-/// into the default profile, also what was installed before.
+/// What to install, and for whom.
+#[derive(Debug, Clone, Copy)]
+pub struct InstallRequest<'a> {
+    /// An application's id, or [`EVERY_APP`].
+    pub app: &'a str,
+    pub archs: &'a [CpuArch],
+    /// The profile that is to use it. The default one when absent.
+    pub profile: Option<&'a str>,
+    pub policy: ReinstallPolicy,
+}
+
+/// Installs the requested application (or every one on offer) with its dependencies and puts what
+/// was asked for into the profile, also what was installed before.
 pub fn install(
     clients: &HttpClients,
     root: &Path,
     list: &AppList,
-    app: &str,
-    archs: &[CpuArch],
-    policy: ReinstallPolicy,
+    request: &InstallRequest<'_>,
     observer: &dyn InstallObserver,
 ) -> anyhow::Result<()> {
+    let InstallRequest {
+        app,
+        archs,
+        profile,
+        policy,
+    } = *request;
     engine::profiles::prepare(root)?;
+    // Before anything is downloaded for a profile that does not exist.
+    Profiles::read(root)?.select(profile)?;
     let plan = install_plan(list, app, archs)?;
     let installed = run_install_cycle(clients, root, &list.manifests, &plan, policy, observer);
 
@@ -338,14 +356,13 @@ pub fn install(
         app => vec![app.to_string()],
     };
     // Also after a failure or a cancellation: what did get installed is to be used.
-    let enabled = engine::profiles::enable_installed(root, &list.manifests, requested.iter());
-    match (installed, enabled) {
-        (Err(error), Err(also)) => {
-            tracing::error!("{also:#}");
-            Err(error)
-        }
-        (installed, enabled) => installed.and(enabled),
+    let enabled = engine::profiles::enable_installed(root, &list.manifests, profile, requested.iter())
+        .and_then(|()| engine::launcher::generate_launchers(root, &list.manifests));
+    if let (Err(_), Err(also)) = (&installed, &enabled) {
+        tracing::error!("{also:#}");
     }
+    installed?;
+    enabled.map(drop)
 }
 
 /// Which applications `update` refreshes.
@@ -417,6 +434,27 @@ pub fn update_plan(
     Ok(plan)
 }
 
+/// Refreshes the installed applications `plan` names.
+pub fn update(
+    clients: &HttpClients,
+    root: &Path,
+    manifests: &AppManifests,
+    plan: &[CycleStep],
+    observer: &dyn InstallObserver,
+) -> anyhow::Result<()> {
+    engine::profiles::prepare(root)?;
+    let updated = run_install_cycle(
+        clients,
+        root,
+        manifests,
+        plan,
+        ReinstallPolicy::SkipWhenCurrent,
+        observer,
+    );
+    engine::launcher::generate_launchers(root, manifests)?;
+    updated
+}
+
 /// Runs one install/refresh cycle over `plan`.
 ///
 /// # Why `install` and `update` share this
@@ -425,7 +463,7 @@ pub fn update_plan(
 /// swallowed a failed remote check and still reported success, so `ppm update all` exited 0 with
 /// nothing updated. One cycle attempts every step and then reports what failed. When the observer
 /// cancels, the cycle ends there with [`Cancelled`], keeping what it has installed.
-pub fn run_install_cycle(
+fn run_install_cycle(
     clients: &HttpClients,
     root: &Path,
     manifests: &AppManifests,
@@ -480,8 +518,6 @@ pub fn run_install_cycle(
             }
         }
     }
-
-    engine::launcher::generate_launchers(root, manifests)?;
 
     if cancelled {
         return Err(Cancelled.into());

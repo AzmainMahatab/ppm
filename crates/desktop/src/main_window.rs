@@ -21,7 +21,8 @@ use gpui_kit::{
     Task, Window,
 };
 use ppm::core::arch::CpuArch;
-use ppm::engine::{init, launcher, running};
+use ppm::engine::running::RunningApps;
+use ppm::engine::{init, launcher};
 use ppm::package::catalog::CatalogSource;
 use ppm::package::install::InstallStage;
 
@@ -56,7 +57,7 @@ pub(crate) struct MainWindow {
     page: Page,
     library: LibraryState,
     icons: IconCache,
-    running: BTreeSet<String>,
+    running: RunningApps,
     /// Applications being started: their first process does not exist yet.
     opening: BTreeSet<SharedString>,
     updates: Updates,
@@ -206,7 +207,7 @@ impl MainWindow {
             page: Page::MyApps,
             library: LibraryState::Reading,
             icons: IconCache::default(),
-            running: BTreeSet::new(),
+            running: RunningApps::default(),
             opening: BTreeSet::new(),
             updates: Updates::NotChecked,
             active: None,
@@ -265,7 +266,7 @@ impl MainWindow {
         let (root, list) = (self.root.clone(), library.list.clone());
         self.running_refresh = cx.spawn(async move |this, cx| {
             let running = cx
-                .background_spawn(async move { running::running_apps(&root, &list.manifests) })
+                .background_spawn(async move { RunningApps::read(&root, &list.manifests) })
                 .await;
             this.update(cx, |this, cx| match running {
                 Ok(running) if running == this.running => {}
@@ -286,8 +287,16 @@ impl MainWindow {
         }
     }
 
+    /// Whether the application runs in any profile, so that Windows keeps its files locked.
     fn is_running(&self, id: &str) -> bool {
-        self.running.contains(id)
+        self.running.is_running(id)
+    }
+
+    /// Whether it runs in the profile this window opens applications in.
+    fn is_open(&self, id: &str) -> bool {
+        self.library()
+            .and_then(|library| library.profile.as_ref())
+            .is_some_and(|profile| self.running.is_running_in(id, profile.as_str()))
     }
 
     /// The version an installed application can be updated to.

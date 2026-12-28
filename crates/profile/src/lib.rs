@@ -5,7 +5,13 @@
 //! ppm gives these variables to the application it starts, and the engine puts the same ones into
 //! the environments Windows builds from the host user's profile.
 
+mod badge;
+mod namespace;
+
 use std::path::{Component, Path, PathBuf};
+
+pub use badge::{BADGE_VARIABLE, Badge, color_of};
+pub use namespace::Namespace;
 
 /// Names the portable root.
 pub const ROOT_VARIABLE: &str = "PPM_ROOT";

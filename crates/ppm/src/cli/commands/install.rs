@@ -6,9 +6,15 @@ use ppm::package::http::HttpClients;
 use crate::cli::progress::ConsoleProgress;
 use ppm::core::app_list::AppList;
 use ppm::package::catalog::{self, CatalogSource};
-use ppm::package::install::{ReinstallPolicy, install};
+use ppm::package::install::{InstallRequest, ReinstallPolicy, install};
 
-pub(crate) fn run(root: &Path, app: &str, arch: Option<ArchTarget>, force: bool) -> anyhow::Result<()> {
+pub(crate) fn run(
+    root: &Path,
+    app: &str,
+    arch: Option<ArchTarget>,
+    profile: Option<&str>,
+    force: bool,
+) -> anyhow::Result<()> {
     let target_archs = arch
         .map(|a| a.resolve())
         .unwrap_or_else(|| vec![CpuArch::current()]);
@@ -27,9 +33,12 @@ pub(crate) fn run(root: &Path, app: &str, arch: Option<ArchTarget>, force: bool)
         &clients,
         root,
         &list,
-        app,
-        &target_archs,
-        policy,
+        &InstallRequest {
+            app,
+            archs: &target_archs,
+            profile,
+            policy,
+        },
         &ConsoleProgress::default(),
     )?;
 

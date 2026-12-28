@@ -11,7 +11,7 @@ use crate::core::config::AppManifests;
 use crate::core::layout::PortableLayout;
 use crate::core::profiles::{DEFAULT_PROFILE, Profiles};
 use crate::engine::init::deploy_engines;
-use crate::engine::running::running_apps;
+use crate::engine::running::RunningApps;
 
 /// Makes sure the root has profiles. A root without any gets the profile `default`, with the state
 /// it kept for its one profile and the applications it holds.
@@ -35,16 +35,17 @@ pub fn prepare(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Adds those of `app_ids` that are installed and can be started to the default profile.
+/// Adds those of `app_ids` that are installed and can be started to `profile`, or the default one.
 pub fn enable_installed<'a>(
     root: &Path,
     manifests: &AppManifests,
+    profile: Option<&str>,
     app_ids: impl Iterator<Item = &'a String>,
 ) -> Result<()> {
     prepare(root)?;
     let _lock = lock(root)?;
     let mut profiles = Profiles::read(root)?;
-    let apps = &mut profiles.default_profile_mut().apps;
+    let apps = &mut profiles.select_mut(profile)?.apps;
     let before = apps.len();
     for app_id in app_ids {
         let is_startable = manifests
@@ -61,13 +62,16 @@ pub fn enable_installed<'a>(
     }
 }
 
-/// Takes an application that is no longer installed out of every profile.
-pub fn disable(root: &Path, app_id: &str) -> Result<()> {
+/// Takes an application out of the profile `chosen`, or out of every one.
+pub fn disable(root: &Path, chosen: Option<&str>, app_id: &str) -> Result<()> {
     prepare(root)?;
     let _lock = lock(root)?;
     let mut profiles = Profiles::read(root)?;
     let mut is_changed = false;
-    for profile in profiles.profiles.values_mut() {
+    for (id, profile) in &mut profiles.profiles {
+        if chosen.is_some_and(|chosen| chosen != id.as_str()) {
+            continue;
+        }
         let before = profile.apps.len();
         profile.apps.retain(|enabled| enabled != app_id);
         is_changed |= profile.apps.len() != before;
@@ -111,12 +115,9 @@ fn move_single_profile(root: &Path) -> Result<()> {
         return Ok(());
     }
     let manifests = AppList::read(root)?.manifests;
-    let running = running_apps(root, &manifests)?;
+    let running = RunningApps::read(root, &manifests)?;
     if !running.is_empty() {
-        let names: Vec<&str> = running
-            .iter()
-            .map(|id| manifests.apps[id].name.as_str())
-            .collect();
+        let names: Vec<&str> = running.ids().map(|id| manifests.apps[id].name.as_str()).collect();
         bail!(
             "This version of ppm keeps settings and files in 'Profiles', and has to move them there once. \
              Close these applications first: {}",
@@ -331,7 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn installing_enables_in_the_default_profile_and_uninstalling_disables_everywhere() {
+    fn applications_are_enabled_and_disabled_in_the_profiles_asked_for() {
         let root = single_profile_root();
         let root = root.path();
         write(
@@ -343,15 +344,23 @@ mod tests {
         manifests.apps.get_mut("runtime").expect("runtime").executable = None;
         let ids: Vec<String> = manifests.apps.keys().cloned().collect();
 
-        enable_installed(root, &manifests, ids.iter()).expect("enable");
+        enable_installed(root, &manifests, None, ids.iter()).expect("enable");
         assert_eq!(
             default_apps(root),
             ["editor"],
             "not what is absent or cannot be started"
         );
 
-        disable(root, "editor").expect("disable");
-        let profiles = Profiles::read(root).expect("profiles");
-        assert!(profiles.profiles.values().all(|profile| profile.apps.is_empty()));
+        let users = |root| {
+            let profiles = Profiles::read(root).expect("profiles");
+            let users: Vec<String> = profiles.users_of("editor").map(ToString::to_string).collect();
+            users
+        };
+        disable(root, Some("other"), "editor").expect("disable in one");
+        assert_eq!(users(root), ["default"]);
+        enable_installed(root, &manifests, Some("other"), ids.iter()).expect("enable in one");
+        assert_eq!(users(root), ["default", "other"]);
+        disable(root, None, "editor").expect("disable");
+        assert!(users(root).is_empty());
     }
 }

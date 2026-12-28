@@ -1,6 +1,7 @@
 use crate::detour::{ReenterGuard, hook_export, load_trampoline};
 use crate::paths::init_paths;
 use crate::winstr::wide_to_string;
+use portable_profile::Namespace;
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::sync::LazyLock;
@@ -13,40 +14,17 @@ thread_local! {
 
 type FnSetCurrentProcessExplicitAppUserModelID = unsafe extern "system" fn(*const u16) -> HRESULT;
 static REAL_SET_APP_USER_MODEL_ID: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
-static ROOT_HASH: LazyLock<String> = LazyLock::new(compute_root_hash);
+static NAMESPACE: LazyLock<Namespace> = LazyLock::new(own_namespace);
 
-// Intention: Namespace every isolated identity as
-//             PPM.Portable.<root-hash-16hex>.<Identity>.
-// Why: Microsoft requires the same AppUserModelID across all windows and processes of one
-//      application, and the portable root is the isolation boundary - the same app unpacked at
-//      two different roots is two different machines (separate Home profiles, registry hives,
-//      credential vaults) and must never share a taskbar group, pin, or notification channel
-//      with the host-installed original or another root. The hash is FNV-1a-64 over the
-//      canonicalized, case-normalized root path, so identities are stable across launches
-//      (pinning survives) and deterministic per deployment location.
-fn root_hash16() -> &'static str {
-    &ROOT_HASH
-}
-
-/// FNV-1a-64 over the canonicalized, case-normalized root path; see the module
-/// namespace rationale above.
-fn compute_root_hash() -> String {
-    let root = init_paths().root.clone();
-    let canonical = std::fs::canonicalize(&root).unwrap_or(root);
-    let normalized = canonical.to_string_lossy();
-    // Strip the `\\?\` verbatim prefix canonicalize adds on Windows so the hash does not
-    // depend on whether canonicalization succeeded.
-    let normalized = normalized.strip_prefix(r"\\?\").unwrap_or(&normalized);
-    let normalized = normalized.to_lowercase();
-
-    // FNV-1a 64-bit: dependency-free, deterministic, and collision-free for any realistic
-    // number of deployment roots (disambiguation duty only - not a security primitive).
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in normalized.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    format!("{hash:016x}")
+/// The namespace of this process's root and profile.
+///
+/// # Why
+/// Microsoft requires the same AppUserModelID across all windows and processes of one application.
+/// An identity outside the namespace would share a taskbar group, pin or notification channel with
+/// the same application in another profile, or with the one installed on the PC.
+fn own_namespace() -> Namespace {
+    let paths = init_paths();
+    Namespace::new(&paths.root, &paths.profile_id().to_string_lossy())
 }
 
 fn sanitize_identity(raw: &str) -> String {
@@ -61,23 +39,21 @@ fn sanitize_identity(raw: &str) -> String {
         .collect()
 }
 
-/// Builds the isolated AUMID for this (portable root, identity) pair.
+/// Builds the isolated AUMID of `identity` in this process's root and profile.
 fn synthetic_aumid(identity: &str) -> String {
-    format_aumid(root_hash16(), identity)
+    format_aumid(NAMESPACE.as_str(), identity)
 }
 
 // Intention: Bound the identity segment of the AUMID.
-// Why: Microsoft documents 128 characters as the maximum AppUserModelID length. The fixed
-//      `PPM.Portable.` prefix, the 16-hex root hash and two separators consume 30 of those, so
-//      this bound keeps the result far inside the limit and leaves headroom if the prefix or the
-//      hash width ever changes. The root hash is never truncated - it alone carries the
-//      isolation boundary.
+// Why: Microsoft documents 128 characters as the maximum AppUserModelID length. The namespace
+//      and its dot take 47 of those, so this bound keeps the result far inside the limit. The namespace is
+//      never truncated - it alone carries the isolation boundary.
 const MAX_IDENTITY_CHARS: usize = 34;
 
 /// The generic identity used when an application supplies nothing usable.
 ///
 /// # Why a fallback is required
-/// An empty identity segment yields `PPM.Portable.<hash>.`, a trailing-dot string that is not a
+/// An empty identity segment yields a bare namespace, a trailing-dot string that is not a
 /// well-formed AppUserModelID.
 const FALLBACK_IDENTITY: &str = "App";
 
@@ -96,29 +72,30 @@ fn truncate_identity(identity: &str) -> String {
 ///
 /// # Why
 /// An application that reads its own AUMID back and sets it again would otherwise be wrapped
-/// twice - `PPM.Portable.<hash>.PPM.Portable.<hash>.App` - and the truncation would then cut the
-/// real identity out of the middle of its own name.
-fn strip_existing_namespace<'a>(identity: &'a str, root_hash: &str) -> &'a str {
-    let applied = format!("PPM.Portable.{root_hash}.");
-    identity.strip_prefix(applied.as_str()).unwrap_or(identity)
+/// twice, and the truncation would then cut the real identity out of the middle of its own name.
+fn strip_existing_namespace<'a>(identity: &'a str, namespace: &str) -> &'a str {
+    identity
+        .strip_prefix(namespace)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .unwrap_or(identity)
 }
 
-/// Builds the isolated AUMID for this (root hash, identity) pair.
-fn format_aumid(root_hash: &str, identity: &str) -> String {
-    let sanitized = sanitize_identity(strip_existing_namespace(identity, root_hash));
+/// Builds the isolated AUMID of `identity` in `namespace`.
+fn format_aumid(namespace: &str, identity: &str) -> String {
+    let sanitized = sanitize_identity(strip_existing_namespace(identity, namespace));
     let truncated = truncate_identity(&sanitized);
     let segment = match truncated.is_empty() {
         true => FALLBACK_IDENTITY,
         false => &truncated,
     };
-    format!("PPM.Portable.{root_hash}.{segment}")
+    format!("{namespace}.{segment}")
 }
 
 /// Proactively establishes the isolated identity during DLL attach, before any window can
 /// exist. Reactive-only interception would leave the majority of applications - which never
 /// call SetCurrentProcessExplicitAppUserModelID - grouped under their host-derived implicit
 /// identity, out of sync with the isolated profile (the documented first-commit behavior,
-/// evolved to dynamic per-root derivation).
+/// evolved to dynamic derivation per root and profile).
 /// # Safety
 /// `shell32` must be a live module handle exposing `SetCurrentProcessExplicitAppUserModelID`.
 pub(crate) unsafe fn init_app_user_model_id(shell32: windows_sys::Win32::Foundation::HMODULE) {
@@ -161,7 +138,7 @@ unsafe extern "system" fn hook_set_app_user_model_id(app_id: *const u16) -> HRES
         return unsafe { real_fn(app_id) };
     };
 
-    // Keep app-initiated identity requests inside the same root-scoped namespace as the
+    // Keep app-initiated identity requests inside the same namespace as the
     // proactive AUMID set during attach: Microsoft requires one AppUserModelID across all
     // windows and processes of an application, so an app-provided ID is re-parented under the
     // portable root instead of colliding with the host-installed original.
@@ -209,26 +186,23 @@ mod tests {
     }
 
     #[test]
-    fn aumid_embeds_root_hash_and_truncates_long_identities() {
-        let hash = "0123456789abcdef";
+    fn aumid_keeps_its_namespace_and_truncates_long_identities() {
+        let own = "PPM.Portable.0123456789abcdef.fedcba9876543210";
         assert_eq!(
-            format_aumid(hash, "Some.App"),
-            "PPM.Portable.0123456789abcdef.Some.App"
+            format_aumid(own, "Some.App"),
+            "PPM.Portable.0123456789abcdef.fedcba9876543210.Some.App"
         );
 
         let long_identity = "a".repeat(40);
-        let aumid = format_aumid(hash, &long_identity);
-        assert_eq!(
-            aumid,
-            format!("PPM.Portable.{hash}.{}", "a".repeat(MAX_IDENTITY_CHARS))
-        );
+        let aumid = format_aumid(own, &long_identity);
+        assert_eq!(aumid, format!("{own}.{}", "a".repeat(MAX_IDENTITY_CHARS)));
     }
 
     /// Regression: truncation used `String::truncate`, which panics on a non-character-boundary
     /// byte index. In a `panic = "abort"` library that took the whole host process down.
     #[test]
     fn a_multibyte_identity_is_truncated_without_panicking() {
-        let hash = "0123456789abcdef";
+        let own = "PPM.Portable.0123456789abcdef.fedcba9876543210";
 
         // Each of these is multi-byte in UTF-8, so a byte-indexed truncation lands mid-character.
         for identity in [
@@ -236,9 +210,11 @@ mod tests {
             "Ж".repeat(60),
             "🙂".repeat(40),
         ] {
-            let aumid = format_aumid(hash, &identity);
-            assert!(aumid.starts_with(&format!("PPM.Portable.{hash}.")));
-            let segment = aumid.trim_start_matches(&format!("PPM.Portable.{hash}."));
+            let aumid = format_aumid(own, &identity);
+            let segment = aumid
+                .strip_prefix(own)
+                .and_then(|rest| rest.strip_prefix('.'))
+                .expect("the identity is in the namespace");
             assert!(segment.chars().count() <= MAX_IDENTITY_CHARS);
         }
     }
@@ -247,28 +223,25 @@ mod tests {
     /// again used to be wrapped a second time, which truncation then cut apart.
     #[test]
     fn re_parenting_an_already_namespaced_identity_is_idempotent() {
-        let hash = "0123456789abcdef";
-        let once = format_aumid(hash, "Some.App");
-        let twice = format_aumid(hash, &once);
+        let own = "PPM.Portable.0123456789abcdef.fedcba9876543210";
+        let once = format_aumid(own, "Some.App");
+        let twice = format_aumid(own, &once);
 
         assert_eq!(once, twice);
-        assert_eq!(twice, "PPM.Portable.0123456789abcdef.Some.App");
+        assert_eq!(twice, "PPM.Portable.0123456789abcdef.fedcba9876543210.Some.App");
     }
 
     #[test]
     fn an_unusable_identity_falls_back_instead_of_producing_a_trailing_dot() {
-        let hash = "0123456789abcdef";
+        let own = "PPM.Portable.0123456789abcdef.fedcba9876543210";
 
         for empty in ["", "!!!"] {
-            let aumid = format_aumid(hash, empty);
+            let aumid = format_aumid(own, empty);
             assert!(
                 !aumid.ends_with('.'),
                 "an AUMID must never end with the namespace separator: {aumid}"
             );
         }
-        assert_eq!(
-            format_aumid(hash, ""),
-            format!("PPM.Portable.{hash}.{FALLBACK_IDENTITY}")
-        );
+        assert_eq!(format_aumid(own, ""), format!("{own}.{FALLBACK_IDENTITY}"));
     }
 }

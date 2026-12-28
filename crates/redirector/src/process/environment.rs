@@ -8,13 +8,18 @@
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 
-use portable_profile::{PROFILE_DIR_VARIABLE, PROFILE_VARIABLE, ROOT_VARIABLE};
+use portable_profile::{BADGE_VARIABLE, PROFILE_DIR_VARIABLE, PROFILE_VARIABLE, ROOT_VARIABLE};
 use windows_sys::Win32::System::Threading::CREATE_UNICODE_ENVIRONMENT;
 
 use super::hooks::OwnEnvironment;
 use crate::winstr::ansi_to_string;
 
-const ENGINE_VARIABLES: [&str; 3] = [ROOT_VARIABLE, PROFILE_VARIABLE, PROFILE_DIR_VARIABLE];
+const ENGINE_VARIABLES: [&str; 4] = [
+    BADGE_VARIABLE,
+    ROOT_VARIABLE,
+    PROFILE_VARIABLE,
+    PROFILE_DIR_VARIABLE,
+];
 
 /// The environment to create a child with.
 pub(super) enum ChildEnvironment {
@@ -84,9 +89,10 @@ impl ChildEnvironment {
     }
 }
 
-fn engine_variables() -> [(&'static str, OsString); 3] {
+fn engine_variables() -> [(&'static str, OsString); 4] {
     let paths = crate::paths::init_paths();
     [
+        (BADGE_VARIABLE, paths.badge.to_value().into()),
         (ROOT_VARIABLE, paths.root.clone().into_os_string()),
         (PROFILE_VARIABLE, paths.profile_id()),
         (PROFILE_DIR_VARIABLE, paths.profile_dir.clone().into_os_string()),

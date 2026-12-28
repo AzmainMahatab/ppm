@@ -9,12 +9,15 @@ use ppm::core::app_list::{AppList, Withheld, WithheldReason};
 use ppm::core::arch::CpuArch;
 use ppm::core::config::AppDefinition;
 use ppm::core::layout::PortableLayout;
+use ppm::core::profiles::{ProfileId, Profiles};
 use ppm::package::version::detect_local_version;
 
 use crate::icons::IconCache;
 
 pub(crate) struct Library {
     pub(crate) list: Arc<AppList>,
+    /// The profile applications are opened in. A root from before profiles has none yet.
+    pub(crate) profile: Option<ProfileId>,
     /// Sorted by name.
     pub(crate) apps: Vec<App>,
 }
@@ -54,6 +57,8 @@ impl Library {
             return Ok(None);
         }
         let list = AppList::read(root)?;
+        let has_profiles = PortableLayout::new(root).profiles().is_file();
+        let profiles = has_profiles.then(|| Profiles::read(root)).transpose()?;
         let mut apps: Vec<App> = list
             .listed(root)
             .map(|(id, app)| App {
@@ -65,6 +70,7 @@ impl Library {
         apps.sort_by_key(|app| app.name.to_lowercase());
         Ok(Some(Self {
             list: Arc::new(list),
+            profile: profiles.map(|profiles| profiles.default_profile().0.clone()),
             apps,
         }))
     }

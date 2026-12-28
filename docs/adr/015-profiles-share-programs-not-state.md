@@ -19,6 +19,8 @@ sign-ins or settings, such as work and personal, needed two roots, and every app
 - Applications start some children with an environment of their own making, as Chromium's sandbox does.
   The engine adds its variables where they are missing from a child's environment, and never changes ones
   that are there, so that a program which starts `ppm` for another profile can.
+- Which profile a process runs in is told by a kernel object its engine creates, named after the root, the
+  profile and the process. All profiles run the same files, so the program's path does not tell.
 - An entry without `executable` is a runtime. It cannot be started or listed in a profile, and comes along
   with the applications that depend on it.
 - `global_env` reaches an application only where its profile uses the entry, itself or through a
@@ -31,6 +33,9 @@ sign-ins or settings, such as work and personal, needed two roots, and every app
 
 - **A copy of the applications in each profile.** It would allow different versions, at several hundred
   megabytes for each browser or editor and an update for each copy.
+- **Read a process's environment to learn its profile.** Windows documents no way to, and the layout differs
+  between x86, x64 and ARM64 processes.
+- **A file per running process.** It stays behind after a crash or a pulled-out drive.
 - **Let the engine fall back to the default profile.** A child that lost its variables would work, on the
   wrong data.
 - **Keep the old folders as the default profile.** It saves the move, and leaves two layouts to support.

@@ -1,5 +1,5 @@
 use crate::winstr::to_wide;
-use portable_profile::{PROFILE_DIR_VARIABLE, ProfileFolder, ROOT_VARIABLE};
+use portable_profile::{BADGE_VARIABLE, Badge, PROFILE_DIR_VARIABLE, ProfileFolder, ROOT_VARIABLE};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -19,6 +19,9 @@ pub struct PathConfig {
 
     /// The portable user profile, `Home` in the profile's folder.
     pub user_profile: PathBuf,
+
+    /// The mark on the taskbar buttons of the profile's applications.
+    pub badge: Badge,
 }
 
 /// Environment variable holding a `tracing` filter directive for `redirector.<date>.log`.
@@ -80,6 +83,10 @@ fn build_paths() -> Option<PathConfig> {
         credentials_json,
         logs_dir,
         user_profile: profile.home(),
+        badge: std::env::var(BADGE_VARIABLE)
+            .ok()
+            .and_then(|value| Badge::from_value(&value))
+            .unwrap_or_default(),
         profile_dir: profile.path().to_path_buf(),
     })
 }

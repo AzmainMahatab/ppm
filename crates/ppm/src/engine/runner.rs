@@ -9,8 +9,8 @@ use crate::engine::rights::{self, ConsoleWindow, OrdinaryUser, RUN_WITHOUT_ASKIN
 use crate::package::pe_info::is_console_executable;
 use anyhow::{Context, Result, bail};
 use portable_profile::{
-    HOST_FOLDER_VARIABLES, PROFILE_DIR_VARIABLE, PROFILE_VARIABLE, PortableProfile, ProfileFolder,
-    ROOT_VARIABLE,
+    BADGE_VARIABLE, HOST_FOLDER_VARIABLES, PROFILE_DIR_VARIABLE, PROFILE_VARIABLE, PortableProfile,
+    ProfileFolder, ROOT_VARIABLE,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
@@ -80,27 +80,29 @@ fn to_utf16_environment_block(entries: &[(String, String)]) -> Vec<u16> {
     block
 }
 
-/// Runs an application and waits for it.
+/// Runs an application in `profile`, or the default one, and waits for it.
 pub fn run_app(
     root: &Path,
+    profile: Option<&str>,
     app_name_or_path: &str,
     user_args: &[String],
     style: LaunchStyle,
 ) -> Result<ExitCode> {
-    start_app(root, app_name_or_path, user_args, style)?.wait()
+    start_app(root, profile, app_name_or_path, user_args, style)?.wait()
 }
 
 /// Starts an application with the engine injected. It keeps running when the returned value is
 /// dropped.
 pub fn start_app(
     root: &Path,
+    profile: Option<&str>,
     app_name_or_path: &str,
     user_args: &[String],
     style: LaunchStyle,
 ) -> Result<StartedApp> {
     let host_arch = CpuArch::current();
     profiles::prepare(root)?;
-    let active = ActiveProfile::read(root)?;
+    let active = ActiveProfile::read(root, profile)?;
     let manifests = AppList::read(root)?.manifests;
 
     // 1. Resolve the program
@@ -132,7 +134,7 @@ pub fn start_app(
 
     let elevated = rights::runs_as_administrator().context("Failed to read this program's own rights")?;
     if administrator && !elevated {
-        return start_through_administrator(root, app_name_or_path, user_args, exe_path);
+        return start_through_administrator(root, &active.id, app_name_or_path, user_args, exe_path);
     }
 
     // 2. Set up the portable user profile
@@ -195,9 +197,9 @@ struct ActiveProfile {
 }
 
 impl ActiveProfile {
-    fn read(root: &Path) -> Result<Self> {
+    fn read(root: &Path, id: Option<&str>) -> Result<Self> {
         let profiles = Profiles::read(root)?;
-        let (id, profile) = profiles.default_profile();
+        let (id, profile) = profiles.select(id)?;
         Ok(Self {
             id: id.clone(),
             profile: profile.clone(),
@@ -241,9 +243,15 @@ fn launch_environment(
     variables.extend(expanded(app_env));
     variables.extend(expanded(&active.profile.env));
     let home = active.folder.home();
+    let badge = active
+        .profile
+        .badge
+        .as_ref()
+        .map_or_else(portable_profile::Badge::default, |badge| badge.resolve(root));
     let core = PortableProfile::new(&home).variables().into_iter().chain([
         (ROOT_VARIABLE, root.to_string_lossy().into_owned()),
         (PROFILE_VARIABLE, active.id.to_string()),
+        (BADGE_VARIABLE, badge.to_value()),
         (
             PROFILE_DIR_VARIABLE,
             active.folder.path().to_string_lossy().into_owned(),
@@ -262,6 +270,7 @@ fn launch_environment(
 /// application must then not take over how that console was opened, or it would be hidden too.
 fn start_through_administrator(
     root: &Path,
+    profile: &ProfileId,
     app_id: &str,
     user_args: &[String],
     exe_path: std::path::PathBuf,
@@ -270,7 +279,8 @@ fn start_through_administrator(
         true => (ConsoleWindow::Shown, None),
         false => (ConsoleWindow::Hidden, Some("--detached")),
     };
-    let arguments: Vec<String> = std::iter::once("run")
+    let arguments: Vec<String> = ["run", "--profile", profile.as_str()]
+        .into_iter()
         .chain(detached)
         .chain([app_id])
         .chain(user_args.iter().map(String::as_str))
@@ -363,11 +373,12 @@ fn resolve_managed_app(
             effective_arch.as_str()
         );
     }
-    if !active.profile.apps.iter().any(|enabled| enabled == app_id) {
+    if !active.profile.uses(app_id) {
         bail!(
-            "'{}' is not in the profile '{}'. Run 'ppm install {app_id}', or add \"{app_id}\" to the \
+            "'{}' is not in the profile '{}'. Run 'ppm install -p {} {app_id}', or add \"{app_id}\" to the \
              profile's \"apps\" in .ppm/profiles.json",
             app_def.name,
+            active.id,
             active.id
         );
     }

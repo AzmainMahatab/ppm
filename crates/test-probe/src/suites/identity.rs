@@ -1,5 +1,5 @@
 //! Process identity boundary verification: the redirector must have proactively
-//! established a root-scoped AppUserModelID at DLL attach.
+//! established an AppUserModelID of its root and profile at DLL attach.
 
 use std::ffi::c_void;
 use std::ptr;
@@ -36,34 +36,43 @@ pub(crate) fn run() -> Result<(), String> {
 }
 
 /// Validates the structural contract of the portable identity namespace:
-/// `PPM.Portable.<16-hex root hash>.<non-empty identity>`.
+/// `PPM.Portable.<16-hex root hash>.<16-hex profile hash>.<non-empty identity>`.
 fn validate_portable_aumid(aumid: &str) -> Result<(), String> {
-    const ISOLATION_PREFIX: &str = "PPM.Portable.";
+    let (namespace, identity) = split_portable_aumid(aumid)
+        .ok_or_else(|| format!("AppUserModelID '{aumid}' is not of the portable form"))?;
 
-    let root_hash_and_identity = aumid
-        .strip_prefix(ISOLATION_PREFIX)
-        .ok_or_else(|| format!("AppUserModelID '{aumid}' lacks the '{ISOLATION_PREFIX}' isolation prefix"))?;
-
-    let (root_hash, identity) = root_hash_and_identity.split_once('.').ok_or_else(|| {
-        format!("AppUserModelID '{aumid}' is missing the '.' separator between root hash and identity")
-    })?;
-
-    let hash_is_canonical = root_hash.len() == 16 && root_hash.bytes().all(|b| b.is_ascii_hexdigit());
-    if !hash_is_canonical {
+    let is_hash = |part: &str| part.len() == 16 && part.bytes().all(|b| b.is_ascii_hexdigit());
+    let hashes = namespace.trim_start_matches(ISOLATION_PREFIX);
+    if !hashes
+        .split_once('.')
+        .is_some_and(|(root, profile)| is_hash(root) && is_hash(profile))
+    {
         return Err(format!(
-            "AppUserModelID '{aumid}' root hash '{root_hash}' must be exactly 16 hex characters"
+            "AppUserModelID '{aumid}' must name its root and its profile by 16 hex characters each"
         ));
     }
-
     if identity.is_empty() {
         return Err(format!("AppUserModelID '{aumid}' carries an empty app identity"));
     }
-
     Ok(())
 }
 
+const ISOLATION_PREFIX: &str = "PPM.Portable.";
+
+/// Splits an identity into its namespace, without the last dot, and what the application is
+/// called in it.
+///
+/// # Ex
+/// `PPM.Portable.<root>.<profile>.Some.App` -> (`PPM.Portable.<root>.<profile>`, `Some.App`)
+fn split_portable_aumid(aumid: &str) -> Option<(&str, &str)> {
+    let mut hashes = aumid.strip_prefix(ISOLATION_PREFIX)?.splitn(3, '.');
+    let (root, profile) = (hashes.next()?, hashes.next()?);
+    let length = ISOLATION_PREFIX.len() + root.len() + 1 + profile.len();
+    Some((&aumid[..length], hashes.next()?))
+}
+
 /// Exercises the re-parenting contract: an app-initiated identity change must be mapped
-/// into the same root-scoped namespace - root hash preserved, identity segment replaced.
+/// into the same namespace - root and profile preserved, identity segment replaced.
 /// The export is resolved dynamically exactly like the redirector resolves it, so the
 /// detour on the real shell32 export is what gets exercised.
 fn verify_reparenting(original_aumid: &str) -> Result<(), String> {
@@ -109,12 +118,9 @@ fn verify_reparenting(original_aumid: &str) -> Result<(), String> {
         CoTaskMemFree(aumid_ptr as *mut c_void);
         println!("  -> Re-parented AppUserModelID: '{reparented}'");
 
-        let expected_hash = original_aumid
-            .strip_prefix("PPM.Portable.")
-            .and_then(|rest| rest.split_once('.'))
-            .map(|(hash, _)| hash)
+        let (namespace, _) = split_portable_aumid(original_aumid)
             .ok_or_else(|| "original AUMID is not in the portable namespace".to_string())?;
-        let expected = format!("PPM.Portable.{expected_hash}.{APP_REQUESTED_ID}");
+        let expected = format!("{namespace}.{APP_REQUESTED_ID}");
         if reparented != expected {
             return Err(format!(
                 "Re-parenting mapped '{APP_REQUESTED_ID}' to '{reparented}', expected '{expected}'"

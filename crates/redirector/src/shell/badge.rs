@@ -1,4 +1,8 @@
+use super::badge_icon;
+use crate::paths::init_paths;
+use crate::winstr::to_wide;
 use crate::{BOOL, FALSE, TRUE};
+use portable_profile::Badge;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::c_void;
@@ -70,164 +74,25 @@ struct ITaskbarList3 {
     lpVtbl: *const ITaskbarList3Vtbl,
 }
 
-/// Paints the 16x16 badge into a top-down 32bpp DIB and its 1bpp AND mask: a teal disc
-/// (Vibrant Teal #0D9488) with a white border ring and a white "P" glyph; everything
-/// outside the disc stays transparent.
-fn paint_badge_pixels(pixel_ptr: *mut u8, mask_bytes: &mut [u8; 32]) {
-    const BG_R: u8 = 0x0D;
-    const BG_G: u8 = 0x94;
-    const BG_B: u8 = 0x88;
-    const WHITE: u8 = 0xFF;
-
-    let set_pixel = |x: usize, y: usize| {
-        let offset = (y * 16 + x) * 4;
-        // SAFETY: `pixel_ptr` addresses the 16x16x4-byte DIB from CreateDIBSection; every
-        // offset below stays inside it for x, y < 16.
-        let px = unsafe { pixel_ptr.add(offset) };
-        unsafe {
-            *px = WHITE;
-            *px.add(1) = WHITE;
-            *px.add(2) = WHITE;
-            *px.add(3) = WHITE;
-        }
-    };
-
-    for y in 0..16usize {
-        for x in 0..16usize {
-            let dx = x as f32 - 7.5;
-            let dy = y as f32 - 7.5;
-            let dist = (dx * dx + dy * dy).sqrt();
-
-            let offset = (y * 16 + x) * 4;
-            if dist <= 7.2 {
-                // Inside circular badge: clear mask bit (0 = opaque)
-                let mask_byte_idx = y * 2 + (x / 8);
-                let mask_bit_idx = 7 - (x % 8);
-                mask_bytes[mask_byte_idx] &= !(1 << mask_bit_idx);
-
-                if dist > 6.0 {
-                    // White border ring
-                    set_pixel(x, y);
-                } else {
-                    // Teal background
-                    // SAFETY: same DIB bounds as above.
-                    let px = unsafe { pixel_ptr.add(offset) };
-                    unsafe {
-                        *px = BG_B;
-                        *px.add(1) = BG_G;
-                        *px.add(2) = BG_R;
-                        *px.add(3) = WHITE;
-                    }
-                }
-            } else {
-                // Transparent outside
-                // SAFETY: same DIB bounds as above.
-                let px = unsafe { pixel_ptr.add(offset) };
-                unsafe {
-                    *px = 0;
-                    *px.add(1) = 0;
-                    *px.add(2) = 0;
-                    *px.add(3) = 0;
-                }
-            }
-        }
-    }
-
-    // Draw letter 'P'
-    for y in 4..=11 {
-        set_pixel(5, y);
-        set_pixel(6, y);
-    }
-    for x in 7..=9 {
-        set_pixel(x, 4);
-        set_pixel(x, 5);
-        set_pixel(x, 7);
-        set_pixel(x, 8);
-    }
-    for y in 5..=7 {
-        set_pixel(10, y);
-        set_pixel(11, y);
-    }
-}
-
-/// Lazily materializes the 16x16 "Portable Mode" overlay badge: a teal disc with a white
-/// border and a white "P" glyph, drawn into a top-down DIB and converted to a real HICON.
-/// Cached process-wide; the GDI intermediates are freed, the HICON lives for the process.
-pub fn get_or_create_badge_icon() -> HICON {
+/// The icon of this profile's badge, made once and kept for the life of the process. Null when
+/// Windows cannot make one.
+fn badge_icon() -> HICON {
     BADGE_HICON.load(Ordering::Acquire)
 }
 
-/// Builds the badge HICON once: DIB creation, pixel painting, and ICONINFO assembly.
 fn create_badge_icon() -> HICON {
-    unsafe {
-        use windows_sys::Win32::Graphics::Gdi::{
-            BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS,
-            DeleteObject, GetDC, RGBQUAD, ReleaseDC,
-        };
-        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, ICONINFO};
-
-        let width = 16i32;
-        let height = 16i32;
-
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: width,
-                biHeight: -height, // Top-down DIB
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB,
-                biSizeImage: (width * height * 4) as u32,
-                biXPelsPerMeter: 0,
-                biYPelsPerMeter: 0,
-                biClrUsed: 0,
-                biClrImportant: 0,
-            },
-            bmiColors: [RGBQUAD {
-                rgbBlue: 0,
-                rgbGreen: 0,
-                rgbRed: 0,
-                rgbReserved: 0,
-            }],
-        };
-
-        let mut p_bits: *mut c_void = std::ptr::null_mut();
-        let hdc = GetDC(std::ptr::null_mut());
-        let hbm_color = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &mut p_bits, std::ptr::null_mut(), 0);
-        ReleaseDC(std::ptr::null_mut(), hdc);
-
-        if hbm_color.is_null() || p_bits.is_null() {
-            tracing::warn!("Failed to create DIB section for badge icon");
-            return std::ptr::null_mut();
-        }
-
-        let pixel_ptr = p_bits.cast::<u8>();
-        let mut mask_bytes = [0xFFu8; 32]; // 16x16 1bpp mask (2 bytes per row * 16 rows)
-        paint_badge_pixels(pixel_ptr, &mut mask_bytes);
-
-        let hbm_mask = CreateBitmap(16, 16, 1, 1, mask_bytes.as_ptr().cast::<c_void>());
-
-        let icon_info = ICONINFO {
-            fIcon: TRUE,
-            xHotspot: 0,
-            yHotspot: 0,
-            hbmMask: hbm_mask,
-            hbmColor: hbm_color,
-        };
-
-        let h_icon = CreateIconIndirect(&icon_info);
-
-        DeleteObject(hbm_color);
-        DeleteObject(hbm_mask);
-
-        if h_icon.is_null() {
-            tracing::warn!("Failed to create Taskbar Badge HICON via CreateIconIndirect");
-        } else {
-            tracing::info!("Taskbar Badge HICON created successfully via CreateIconIndirect (16x16)");
-        }
-
-        h_icon
-    }
+    let badge = &init_paths().badge;
+    badge_icon::create(badge)
+        .or_else(|error| {
+            tracing::warn!(
+                "The profile's badge {badge:?} cannot be used, so the usual one is shown: {error}"
+            );
+            badge_icon::create(&Badge::default())
+        })
+        .unwrap_or_else(|error| {
+            tracing::warn!("No taskbar badge can be made: {error}");
+            std::ptr::null_mut()
+        })
 }
 
 unsafe fn apply_overlay_to_window(hwnd: HWND, hicon: HICON) -> bool {
@@ -258,7 +123,9 @@ unsafe fn apply_overlay_to_window(hwnd: HWND, hicon: HICON) -> bool {
 
             let hr_init_res = (vtbl.HrInit)(p_taskbar_raw);
 
-            let desc: Vec<u16> = "Portable Mode\0".encode_utf16().collect();
+            // What a screen reader says for the badge.
+            let profile = init_paths().profile_id();
+            let desc = to_wide(&format!("Portable, profile {}", profile.to_string_lossy()));
             let overlay_res = (vtbl.SetOverlayIcon)(p_taskbar_raw, hwnd, hicon, desc.as_ptr());
 
             let _ = (vtbl.Release)(p_taskbar_raw);
@@ -416,7 +283,7 @@ unsafe extern "system" fn on_window_shown(
         return;
     }
     // SAFETY: the event names a window of this process.
-    unsafe { on_shown(hwnd, thread_id, get_or_create_badge_icon()) };
+    unsafe { on_shown(hwnd, thread_id, badge_icon()) };
 }
 
 unsafe extern "system" fn collect_own_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -448,7 +315,7 @@ unsafe fn badge_existing_windows(hicon: HICON) {
 /// The monitor thread: hooks this process's window events, then pumps the messages those
 /// hooks deliver until the process ends.
 fn run_monitor() {
-    let hicon = get_or_create_badge_icon();
+    let hicon = badge_icon();
     if hicon.is_null() {
         return;
     }
