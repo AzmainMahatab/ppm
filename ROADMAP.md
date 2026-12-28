@@ -108,7 +108,16 @@
 - [ ] R63 Renaming and watching registry keys works — an application can rename its own keys, and is told when they change. [details](docs/roadmap/R63.md#r63-renaming-and-watching-registry-keys-works)
 - [ ] R64 A 32-bit application starts 64-bit programs on ARM64 — an x64 program started by an x86 application on an ARM64 PC runs isolated instead of being refused. [details](docs/roadmap/R64.md#r64-a-32-bit-application-starts-64-bit-programs-on-arm64)
 - [ ] R65 An application's own COM server starts — a helper program an application registers for its user is started isolated when the application asks for it. [details](docs/roadmap/R65.md#r65-an-applications-own-com-server-starts)
-- [ ] R66 [draft] Portable applications find each other — an application that looks for another one (Git, a browser) finds the portable one, or the host's if the user prefers; rough ideas, waiting for the user's brainstorming since 2026-12-27. [details](docs/roadmap/R66.md#r66-portable-applications-find-each-other)
+
+## Profiles and app discovery
+
+- [ ] R67 Multiple isolated profiles — applications share installed binaries under `Apps/` while each profile keeps its own `Home/`, registry, credentials, badge, environment and running instances. [details](docs/roadmap/R67.md#r67-multiple-isolated-profiles)
+  - [ ] R67a Profile configuration and per-profile isolation — `.ppm/profiles.json` defines profiles and enabled apps, each profile runs in `Profiles/<id>/Home/` and `Profiles/<id>/system/`, SDKs without an entrypoint follow their dependents, and an existing single-root folder migrates to `Profiles/default/`. [details](docs/roadmap/R67.md#r67a-profile-configuration-and-per-profile-isolation)
+  - [ ] R67b Profile taskbar badges and multi-instance support — each profile groups separately on the taskbar with its configured badge, the same application can run in multiple profiles at once, and CLI and window select and track running apps per profile. [details](docs/roadmap/R67.md#r67b-profile-taskbar-badges-and-multi-instance-support)
+- [ ] R66 Portable applications find each other — an application running in a profile resolves commands, links and file types from the applications in that profile, with explicit overrides and host fallback. [details](docs/roadmap/R66.md#r66-portable-applications-find-each-other)
+  - [ ] R66a Commands within a profile — declared commands resolve through a per-profile shim directory on `PATH`, honoring `use.commands`, `use.prefer` and `use.fallback`. [details](docs/roadmap/R66.md#r66a-commands-within-a-profile)
+  - [ ] R66b Links and file types within a profile — declared URL schemes and extensions resolve inside the profile's registry overlay, honoring `use.opens`, `use.prefer` and `use.fallback`. [details](docs/roadmap/R66.md#r66b-links-and-file-types-within-a-profile)
+  - [ ] R66c Profile and wiring controls in the window — `ppm-desktop` switches profiles, edits a profile's enabled apps and badge, and views or overrides its command and open handlers. [details](docs/roadmap/R66.md#r66c-profile-and-wiring-controls-in-the-window)
 
 ## Desktop application
 
