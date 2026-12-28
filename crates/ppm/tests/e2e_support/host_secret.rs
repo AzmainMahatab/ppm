@@ -108,7 +108,7 @@ impl UserKey {
     pub(super) fn assert_untouched(&self) {
         assert_eq!(
             public_key(&self.name).as_ref(),
-            Some(&self.public),
+            Ok(&self.public),
             "the user's own key was replaced or deleted"
         );
     }
@@ -120,7 +120,8 @@ impl Drop for UserKey {
     }
 }
 
-fn public_key(name: &str) -> Option<Vec<u8>> {
+/// The error is Windows' status, in hexadecimal.
+fn public_key(name: &str) -> Result<Vec<u8>, String> {
     let name = name.encode_utf16().chain(std::iter::once(0)).collect::<Vec<_>>();
     let (mut provider, mut key, mut size) = (0, 0, 0);
     let mut blob = vec![0u8; 1024];
@@ -131,8 +132,8 @@ fn public_key(name: &str) -> Option<Vec<u8>> {
             NCryptOpenStorageProvider(&mut provider, MS_KEY_STORAGE_PROVIDER, 0),
             0
         );
-        let found = NCryptOpenKey(provider, &mut key, name.as_ptr(), 0, NCRYPT_SILENT_FLAG) == 0;
-        if found {
+        let opened = NCryptOpenKey(provider, &mut key, name.as_ptr(), 0, NCRYPT_SILENT_FLAG);
+        if opened == 0 {
             let exported = NCryptExportKey(
                 key,
                 0,
@@ -148,6 +149,9 @@ fn public_key(name: &str) -> Option<Vec<u8>> {
         }
         NCryptFreeObject(provider);
         blob.truncate(size as usize);
-        found.then_some(blob)
+        match opened {
+            0 => Ok(blob),
+            status => Err(format!("{status:#010X}")),
+        }
     }
 }

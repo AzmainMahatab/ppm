@@ -209,6 +209,13 @@ impl TestEnvironment {
             .env("PPM_ROOT", self.root())
             .env("PPM_TEST_REGISTRY_ROOT", host_keys.path());
         let output = self.output_within_limit(command, app);
+        // Why: a probe that crashes says nothing itself; its exit code names the reason.
+        println!(
+            "ppm run {app}: {}\n{}\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
         host_keys.assert_untouched();
         user_key.assert_untouched();
         let on_host = |key: &str| host_secret::take_key(&format!("PPMTestProbe-{key}-{run}"));
@@ -221,8 +228,6 @@ impl TestEnvironment {
                 "Windows looks on the host for the keys of the application's certificates"
             );
         }
-        // Why: a probe that crashes says nothing itself; its exit code names the reason.
-        println!("ppm run {app}: {}", output.status);
         output
     }
 
