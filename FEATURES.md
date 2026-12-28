@@ -9,10 +9,10 @@ six isolation boundaries via Microsoft Detours:
 
 | # | Isolation Boundary | Intercepted APIs | Effect |
 | :--- | :--- | :--- | :--- |
-| 1 | Registry (Copy-on-Write) | `RegOpenKeyExW`, `RegCreateKeyExW`, `RegQueryValueExW`, `RegGetValueW`, `RegSetValueExW`, `RegDeleteValueW`, `RegDeleteKeyW`, `RegDeleteKeyExW`, `RegDeleteTreeW`, `RegEnumKeyExW`, `RegEnumValueW`, `RegQueryInfoKeyW`, `RegOpenCurrentUser`, `RegCloseKey`, and beneath them `NtCreateKey`, `NtOpenKey`, `NtOpenKeyEx`, `NtSetValueKey`, `NtQueryValueKey`, `NtDeleteValueKey`, `NtDeleteKey`, `NtQueryKey`, `NtEnumerateKey`, `NtEnumerateValueKey` | Host registry reads fall through; writes and deletes are isolated into the append-only `.ppm/system/registry.jsonl` journal - O(1) per write, and no injected process can erase another's keys - with tombstones resolved through ancestors so a deleted key hides host-only children. Enumeration merges the host listing with the overlay, so an application sees its own writes and never sees what it deleted |
+| 1 | Registry (Copy-on-Write) | `RegOpenKeyExW`, `RegCreateKeyExW`, `RegQueryValueExW`, `RegGetValueW`, `RegSetValueExW`, `RegDeleteValueW`, `RegDeleteKeyW`, `RegDeleteKeyExW`, `RegDeleteTreeW`, `RegEnumKeyExW`, `RegEnumValueW`, `RegQueryInfoKeyW`, `RegOpenCurrentUser`, `RegCloseKey`, and beneath them `NtCreateKey`, `NtOpenKey`, `NtOpenKeyEx`, `NtSetValueKey`, `NtQueryValueKey`, `NtDeleteValueKey`, `NtDeleteKey`, `NtQueryKey`, `NtEnumerateKey`, `NtEnumerateValueKey` | Host registry reads fall through; writes and deletes are isolated into the profile's append-only `registry.jsonl` journal - O(1) per write, and no injected process can erase another's keys - with tombstones resolved through ancestors so a deleted key hides host-only children. Enumeration merges the host listing with the overlay, so an application sees its own writes and never sees what it deleted |
 | 2 | Process Spawning | `CreateProcessW`, `CreateProcessA`, `CreateProcessAsUserW`, `CreateProcessWithTokenW`, `CreateProcessWithLogonW`, `NtResumeThread` | Child processes are re-injected with the engine and inherit isolation. Each entry point is hooked because none passes through another; `CreateProcessWithTokenW` and `CreateProcessWithLogonW` start the child through a Windows service. A child the application holds suspended is checked again when it is resumed. Injection is policy-gated (CIG/ACG kernel query) and fail-fast - an unverifiable policy, a failed injection or a failed resume refuses the spawn with the real error instead of running an unisolated child. Each process receives the engine build for the machine it runs as - 32-bit children of 64-bit applications (and the reverse) through a Detours helper, emulated x64 applications on ARM64 the x64 build. `ppm run` refuses the root launch the same way when the engine is missing |
-| 3 | Credential Vault | `CredReadW`/`A`, `CredWriteW`/`A`, `CredDeleteW`/`A`, `CredEnumerateW`/`A`, `CredFree`, `CryptProtectData`, `CryptUnprotectData`, `NCryptCreatePersistedKey`, `NCryptOpenKey`, `NCryptDeleteKey` | Private keys an application saves by name move with the folder. What an application encrypts for its user, such as a browser's saved sign-ins, uses a key kept in the portable root and can be read on the next PC. Credentials persist to `.ppm/system/credentials.json`, indexed by target *and* type. Plaintext at rest by design - see [SPEC.md](SPEC.md) §3. Reads, deletes and enumerations never touch or reveal the host credential store |
-| 4 | Shell Paths | `SHGetKnownFolderPath`, `SHGetFolderPathW`/`A`, `SHGetSpecialFolderPathW`/`A`, their item-list forms, `GetUserProfileDirectoryW`/`A`, `CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUserW`/`A` | Every per-user folder resolves into `Home/`: profile, AppData, Documents, Desktop, Downloads, Saved Games and the rest, and `%TEMP%`. An application that keeps data of its own in `ProgramData` can be given a portable one through its `env` block |
+| 3 | Credential Vault | `CredReadW`/`A`, `CredWriteW`/`A`, `CredDeleteW`/`A`, `CredEnumerateW`/`A`, `CredFree`, `CryptProtectData`, `CryptUnprotectData`, `NCryptCreatePersistedKey`, `NCryptOpenKey`, `NCryptDeleteKey` | Private keys an application saves by name move with the folder. What an application encrypts for its user, such as a browser's saved sign-ins, uses a key kept in the portable root and can be read on the next PC. Credentials persist to the profile's `credentials.json`, indexed by target *and* type. Plaintext at rest by design - see [SPEC.md](SPEC.md) §3. Reads, deletes and enumerations never touch or reveal the host credential store |
+| 4 | Shell Paths | `SHGetKnownFolderPath`, `SHGetFolderPathW`/`A`, `SHGetSpecialFolderPathW`/`A`, their item-list forms, `GetUserProfileDirectoryW`/`A`, `CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUserW`/`A` | Every per-user folder resolves into the profile's `Home/`: profile, AppData, Documents, Desktop, Downloads, Saved Games and the rest, and `%TEMP%`. An application that keeps data of its own in `ProgramData` can be given a portable one through its `env` block |
 | 5 | Process Identity | `SetCurrentProcessExplicitAppUserModelID` | Root-scoped identity established proactively; app-initiated calls are re-parented |
 | 6 | Startup | `CoCreateInstance`, `CoCreateInstanceEx`, `CoGetClassObject`, `RegisterApplicationRestart` | An application cannot schedule tasks or ask to be started again after a restart: Windows would start it without the engine. As administrator it cannot have Explorer start a program for it. Its `Run` entries and startup shortcuts stay in the portable root through boundaries 1 and 4 |
 
@@ -20,9 +20,21 @@ Applications run as an ordinary user, also when their program demands administra
 itself has them; an entry with `"administrator": true` has Windows ask for them. A program an ordinary
 application wants started as administrator is refused, since it would run without isolation.
 
-Alongside the hooks, the runner builds the child's environment block from the manifest: `env`
-(per-app) and `global_env` (any-launch) blocks with `{root}`/`{home}`/`{arch}` templates, with the
-core portable variables shielded from redefinition - see [SPEC.md](SPEC.md) section 3.4.
+Alongside the hooks, the runner builds the child's environment block: the profile's `env`, the
+application's `env` and the `global_env` of the runtimes the profile uses, with
+`{root}`/`{profile}`/`{home}`/`{arch}` templates, and the core portable variables shielded from redefinition - see [SPEC.md](SPEC.md) section 3.4.
+
+## Profiles
+
+* **Installed once, used apart**: every profile in `.ppm/profiles.json` has its own user folders, registry,
+  credentials and keys under `Profiles/<id>/`, over the same programs in `Apps/`.
+* **Only what a profile names**: an application starts only in a profile that lists it. The runtimes it
+  needs, such as WebView2, come along by themselves.
+* **Variables per profile**, for example a commit address for work.
+* **Older folders move over by themselves**, into the profile `default`.
+
+The `default` in the file chooses the profile. Choosing one per command, and in the window, is planned
+([R67b](docs/roadmap/R67.md#r67b-profile-taskbar-badges-and-multi-instance-support)).
 
 ## Desktop Window
 
@@ -95,8 +107,8 @@ core portable variables shielded from redefinition - see [SPEC.md](SPEC.md) sect
 
 ## Deterministic Portable Layout
 
-`.ppm/` (runtime: application lists, schema, portable overlays, engine DLL, cache, logs), `Apps/`
-(binaries), `Home/` (user profile) — fully self-contained and relocatable.
+`.ppm/` (runtime: application lists, profiles, schemas, engine DLL, cache, logs), `Apps/`
+(binaries), `Profiles/` (user profiles and portable overlays) — fully self-contained and relocatable.
 
 ## Verification
 

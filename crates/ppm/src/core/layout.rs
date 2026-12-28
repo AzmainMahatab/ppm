@@ -7,6 +7,7 @@
 //! which has no `manifests/` directory - failed. Layout is a contract (SPEC §1, §4); it belongs
 //! in one place.
 
+use portable_profile::ProfileFolder;
 use std::path::{Path, PathBuf};
 
 /// The on-disk locations the portable layout defines, all resolved from one root.
@@ -44,19 +45,34 @@ impl<'a> PortableLayout<'a> {
         self.ppm_dir().join("catalog.json")
     }
 
+    /// The profiles and the applications each one uses.
+    pub fn profiles(&self) -> PathBuf {
+        self.ppm_dir().join("profiles.json")
+    }
+
+    /// `<root>/Profiles/<id>` - what the applications of one profile save.
+    pub fn profile(&self, id: &str) -> ProfileFolder {
+        ProfileFolder::new(self.root.join("Profiles").join(id))
+    }
+
+    /// `<root>/.ppm/system` - where a root kept its state before there were profiles.
+    pub fn single_profile_state(&self) -> PathBuf {
+        self.ppm_dir().join("system")
+    }
+
     /// Whether this directory already carries a portable environment (SPEC §1, step 2).
     pub fn carries_portable_environment(&self) -> bool {
         self.own_apps().is_file()
     }
 
-    /// Every location the generated JSON Schema is published to.
+    /// Every location the generated JSON Schema `file_name` is published to.
     ///
     /// A target whose parent directory does not exist is not a target: a deployed root has no
     /// `manifests/` directory, and writing there would fail rather than mean anything.
-    pub fn schema_targets(&self) -> Vec<PathBuf> {
+    pub fn schema_targets(&self, file_name: &str) -> Vec<PathBuf> {
         [
-            self.ppm_dir().join("apps.schema.json"),
-            self.root.join("manifests").join("apps.schema.json"),
+            self.ppm_dir().join(file_name),
+            self.root.join("manifests").join(file_name),
         ]
         .into_iter()
         .filter(|target| target.parent().is_some_and(Path::is_dir))
@@ -76,20 +92,20 @@ mod tests {
         let layout = PortableLayout::new(dir.path());
 
         assert!(
-            layout.schema_targets().is_empty(),
+            layout.schema_targets("apps.schema.json").is_empty(),
             "neither parent directory exists yet"
         );
 
         std::fs::create_dir_all(layout.ppm_dir()).unwrap();
         assert_eq!(
-            layout.schema_targets(),
+            layout.schema_targets("apps.schema.json"),
             vec![layout.ppm_dir().join("apps.schema.json")],
             "a deployed root publishes only the .ppm copy"
         );
 
         std::fs::create_dir_all(dir.path().join("manifests")).unwrap();
         assert_eq!(
-            layout.schema_targets().len(),
+            layout.schema_targets("apps.schema.json").len(),
             2,
             "a source checkout publishes both copies"
         );

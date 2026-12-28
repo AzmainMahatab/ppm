@@ -1,3 +1,4 @@
+use super::environment::ChildEnvironment;
 use super::held;
 use crate::detour::{guard_detour, hook_export, load_trampoline, try_load_trampoline};
 use crate::{BOOL, FALSE, TRUE};
@@ -320,8 +321,9 @@ unsafe extern "system" fn hook_create_process_w(
 ) -> BOOL {
     let real_fn: FnCreateProcessW = unsafe { std::mem::transmute(load_trampoline(&REAL_CREATE_PROCESS_W)) };
     // SAFETY (both arms): every argument is forwarded verbatim from the intercepted frame; the
-    // hooked arm only adds CREATE_SUSPENDED so the child can be admitted at pre-boot.
-    let create = |flags| unsafe {
+    // hooked arm only adds CREATE_SUSPENDED, so the child can be admitted at pre-boot, and the
+    // engine's variables to an environment without them.
+    let create = |flags, env| unsafe {
         real_fn(
             app_name,
             cmd_line,
@@ -335,8 +337,11 @@ unsafe extern "system" fn hook_create_process_w(
             proc_info,
         )
     };
-    guard_detour!(&IN_PROC_HOOK, create(flags), {
-        if create(flags | CREATE_SUSPENDED) == 0 {
+    guard_detour!(&IN_PROC_HOOK, create(flags, env), {
+        // SAFETY: the caller's block, in the encoding its flags name.
+        let environment = unsafe { ChildEnvironment::complete(env, flags) };
+        let (env, create_flags) = environment.arguments(env, flags);
+        if create(create_flags | CREATE_SUSPENDED, env) == 0 {
             // The OS already set the real error for its own refusal.
             return FALSE;
         }
@@ -361,7 +366,7 @@ unsafe extern "system" fn hook_create_process_a(
 ) -> BOOL {
     let real_fn: FnCreateProcessA = unsafe { std::mem::transmute(load_trampoline(&REAL_CREATE_PROCESS_A)) };
     // SAFETY: as in the wide hook. The caller's own ANSI strings are forwarded untranscoded.
-    let create = |flags| unsafe {
+    let create = |flags, env| unsafe {
         real_fn(
             app_name,
             cmd_line,
@@ -375,8 +380,11 @@ unsafe extern "system" fn hook_create_process_a(
             proc_info,
         )
     };
-    guard_detour!(&IN_PROC_HOOK, create(flags), {
-        if create(flags | CREATE_SUSPENDED) == 0 {
+    guard_detour!(&IN_PROC_HOOK, create(flags, env), {
+        // SAFETY: the caller's block, in the encoding its flags name.
+        let environment = unsafe { ChildEnvironment::complete(env, flags) };
+        let (env, create_flags) = environment.arguments(env, flags);
+        if create(create_flags | CREATE_SUSPENDED, env) == 0 {
             return FALSE;
         }
         unsafe { admit_frozen_child("CreateProcessA", proc_info, flags) }
@@ -401,7 +409,7 @@ unsafe extern "system" fn hook_create_process_as_user_w(
     let real_fn: FnCreateProcessAsUserW =
         unsafe { std::mem::transmute(load_trampoline(&REAL_CREATE_PROCESS_AS_USER_W)) };
     // SAFETY: as in the wide hook.
-    let create = |flags| unsafe {
+    let create = |flags, env| unsafe {
         real_fn(
             token,
             app_name,
@@ -416,8 +424,11 @@ unsafe extern "system" fn hook_create_process_as_user_w(
             proc_info,
         )
     };
-    guard_detour!(&IN_PROC_HOOK, create(flags), {
-        if create(flags | CREATE_SUSPENDED) == 0 {
+    guard_detour!(&IN_PROC_HOOK, create(flags, env), {
+        // SAFETY: the caller's block, in the encoding its flags name.
+        let environment = unsafe { ChildEnvironment::complete(env, flags) };
+        let (env, create_flags) = environment.arguments(env, flags);
+        if create(create_flags | CREATE_SUSPENDED, env) == 0 {
             return FALSE;
         }
         unsafe { admit_frozen_child("CreateProcessAsUserW", proc_info, flags) }
@@ -425,11 +436,16 @@ unsafe extern "system" fn hook_create_process_as_user_w(
 }
 
 /// A copy of this process's environment, released when dropped.
-struct OwnEnvironment(*mut u16);
+pub(super) struct OwnEnvironment(*mut u16);
 
 impl OwnEnvironment {
+    /// The UTF-16 block, valid as long as this value.
+    pub(super) fn block(&self) -> *const u16 {
+        self.0
+    }
+
     /// The error is the one Windows set, left in place for the intercepted call to report.
-    fn copy() -> Option<Self> {
+    pub(super) fn copy() -> Option<Self> {
         // SAFETY: no preconditions; the block is released by `drop`.
         let block = unsafe { GetEnvironmentStringsW() };
         (!block.is_null()).then_some(Self(block))
@@ -459,18 +475,21 @@ unsafe fn create_through_logon_service(
     proc_info: LpprocessInformation,
     create: impl Fn(u32, *const c_void) -> BOOL,
 ) -> BOOL {
-    let created = if env.is_null() {
-        let Some(own) = OwnEnvironment::copy() else {
-            return FALSE;
-        };
-        create(
-            flags | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
-            own.0.cast_const().cast(),
-        )
-    } else {
-        create(flags | CREATE_SUSPENDED, env)
+    let own = match env.is_null() {
+        true => match OwnEnvironment::copy() {
+            Some(own) => Some(own),
+            None => return FALSE,
+        },
+        false => None,
     };
-    if created == 0 {
+    let (env, create_flags) = match &own {
+        Some(own) => (own.block().cast(), flags | CREATE_UNICODE_ENVIRONMENT),
+        None => (env, flags),
+    };
+    // SAFETY: this process's own block, or the caller's in the encoding its flags name.
+    let environment = unsafe { ChildEnvironment::complete(env, create_flags) };
+    let (env, create_flags) = environment.arguments(env, create_flags);
+    if create(create_flags | CREATE_SUSPENDED, env) == 0 {
         return FALSE;
     }
     // SAFETY: the create succeeded with CREATE_SUSPENDED, and Windows returns handles with full

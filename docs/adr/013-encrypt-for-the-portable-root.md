@@ -11,7 +11,7 @@ application carried to another PC finds its files and cannot read its secrets.
 ## Decision
 
 The engine answers `CryptProtectData` and `CryptUnprotectData` itself, with AES-256-GCM and a random
-key in `.ppm/system/secrets.key`, made on first use.
+key in `Profiles/<id>/system/secrets.key`, made on first use.
 
 - Data that Windows encrypted is passed on to Windows, so what an application saved before stays
   readable on the PC where it was saved.

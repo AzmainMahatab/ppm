@@ -12,7 +12,7 @@ The portable root is resolved with strict precedence:
 3. The executable's directory, walked up from known engine layouts
    (`.ppm`, `Engine`, `lib`, `dist` parents; `release`/`debug` grandparent).
 
-All subsequent paths (`.ppm/`, `Apps/`, `Home/`) are relative to this root.
+All subsequent paths (`.ppm/`, `Apps/`, `Profiles/`) are relative to this root.
 
 ## 2. Manifest Contract
 
@@ -21,7 +21,9 @@ A root's applications come from two lists: `.ppm/catalog.json`, the catalog as l
 an id, the user's entry counts. An entry defines an application:
 
 * Identity: unique app id (map key; ASCII letters, digits, `.`, `_`, `-` only, because it names
-  the root launcher and is written into it), display `name`, `target_dir`, `executable`.
+  the root launcher and is written into it), display `name`, `target_dir`, `executable`. An entry
+  without `executable` is a runtime other applications depend on: it cannot be started, gets no
+  launcher, and counts as installed when its folder is there.
 * Distribution: `version_check` (remote release endpoint) and `package` (archive type).
   Where the archive holds an installer that keeps the application in a 7-Zip archive of its own,
   `package.inner_archive` names that archive; only its content is installed.
@@ -30,15 +32,15 @@ an id, the user's entry counts. An entry defines an application:
 * Optional `requires_ppm`: the oldest `ppm` that can use this catalog entry.
 * Optional `administrator` (default `false`): start the application as administrator (3.5).
 
-`ppm schema` regenerates the JSON Schema via `schemars`; `ppm validate` checks both lists
-together.
+`ppm schema` regenerates the JSON Schemas via `schemars`; `ppm validate` checks both lists
+together, and the profiles (2.3) against them.
 
 ### 2.1 Manifest Strictness and Freshness
 
 - Unknown fields are rejected at every level of `apps.json`, `version_check` variants included (`deny_unknown_fields`; each variant is its own struct because serde ignores the attribute on an internally tagged enum): typos fail loudly at load time instead of being silently dropped.
 - Every path a manifest field contributes (`target_dir`, `executable`, `extract_subpath`, `inner_archive`, `post_install` rules) must be relative and free of `..`, so it cannot leave the directory it is joined onto. Archive entry names are held to the same rule during extraction.
 - Every dependency must name an application of either list; `ppm validate` also rejects cycles.
-- `apps.schema.json` is a derived artifact: generated from the Rust type model by `ppm init`, tracked for editor tooling, and guarded by a drift test - a schema/type mismatch fails the test battery.
+- `apps.schema.json` and `profiles.schema.json` are derived artifacts: generated from the Rust type model by `ppm init`, tracked for editor tooling, and guarded by drift tests - a schema/type mismatch fails the test battery.
 - `ppm init` creates an empty `apps.json` where none exists and never changes one that does. The only change `ppm` makes to it is taking out entries that are exactly what 0.1 or 0.2 wrote there, once the catalog offers them.
 
 ### 2.2 The Catalog
@@ -58,14 +60,41 @@ published as `catalog-v1.json` (ADR-010):
 - Entries are read one by one. One whose `requires_ppm` is newer than this `ppm`, or that does not deserialize, is listed as needing a newer `ppm`; the others are unaffected. In the user's `apps.json` a mistake fails the whole file (2.1).
 - For an application that is no longer in the catalog, or whose entry this `ppm` no longer understands, the root keeps the last definition it understood. It can be opened and uninstalled, but not installed or updated.
 
+### 2.3 Profiles
+
+`.ppm/profiles.json` defines the profiles (ADR-015). Installed programs are shared; everything an
+application saves belongs to the profile it runs in.
+
+```jsonc
+{
+  "$schema": "./profiles.schema.json", // optional
+  "default": "work",                   // optional; "default" when absent, and must be defined below
+  "profiles": {
+    "work": {                          // the id, and the folder's name under Profiles/
+      "name": "Work",                  // optional; the id when absent
+      "badge": { "color": "#2563eb", "label": "W" }, // optional; or { "icon": "rel/path.ico" } (.ico, .png)
+      "apps": ["vscode", "firefox"],
+      "env": { "GIT_AUTHOR_EMAIL": "me@company.com" } // optional; 3.4
+    }
+  }
+}
+```
+
+- Unknown fields are rejected at every level. An id uses the characters of an app id, must be a name Windows takes for a folder as it is (no `..`, no trailing dot, no device name), and may not differ from another only in case.
+- Applications are started and installed in the default profile. The badge is read and checked, and not shown yet ([R67b](docs/roadmap/R67.md#r67b-profile-taskbar-badges-and-multi-instance-support)).
+- `apps` names what the profile uses. An application not named there is not started in it. Dependencies are not named: they come along. `ppm validate` reports ids that neither list has and entries that cannot be started; when an application starts, they are ignored.
+- `install` adds what was asked for to the default profile, not the dependencies. `uninstall` takes the application out of every profile once no copy is left. Neither touches `Profiles/`.
+- Without the file, `ppm` creates it with one profile, `default`, that uses the installed applications.
+- **A root from before profiles** has its state in `.ppm/system/` and `Home/`. The first `run`, `init`, `install` or `uninstall` moves both into the default profile. It refuses while an application of the root runs, and names it. When both places hold files, it reports them and changes neither; an old folder without files is removed.
+
 ## 3. Isolation Boundary Contracts
 
 | # | Boundary | Guarantee |
 | :--- | :--- | :--- |
-| 1 | Registry (CoW) | Host reads fall through unchanged; writes and deletes are kept, with tombstones, in `.ppm/system/registry.jsonl`. A deleted key masks host-only children through ancestor resolution. Enumeration presents one merged listing - host entries minus overlay masks plus overlay additions - and `RegQueryInfoKeyW` reports counts drawn from that same listing. The current user's hive is one place, whether reached as `HKEY_CURRENT_USER` or under `HKEY_USERS`. `HKEY_CLASSES_ROOT` shows the classes the application registered for its user or the PC. The guarantee holds for calls made directly to `ntdll.dll` too. A hive file an application loads for itself is its own and left alone. Not covered: a wait for changes to a key does not end when the application changes it, a transaction is not undone, and renaming a key is refused. A key handle the engine did not see being opened is named by asking Windows; a `Reg*` mutation on one that has no name in the machine or user hives is refused with `ERROR_INVALID_HANDLE` rather than written through to the host. See 3.3 for durability. |
-| 2 | Process Spawning | Every spawned child is re-injected with the engine and inherits all boundaries, through `CreateProcessW`, `CreateProcessA` **and** `CreateProcessAsUserW` - each reaches `CreateProcessInternal*` independently, so all three are intercepted - and through `CreateProcessWithTokenW` and `CreateProcessWithLogonW`, where a Windows service starts the child on the caller's behalf. A child of the last two receives the caller's environment unless the caller supplies one. A child the application creates suspended is checked again when it is resumed, because the application may have changed it. Injection is fail-fast: if the engine cannot verify a child as injectable (mitigation-policy query failure), cannot inject it, cannot start it, or the engine itself is missing, the spawn fails with the real OS error - a child never runs unisolated except when its own mitigation policy (CIG/ACG) forbids injection, in which case it runs in its own sandbox by documented design. `ppm run` applies the same rule to the root launch: a missing engine is an error, never a silent unisolated launch. Every process - root or child - is injected with the engine build for the machine it runs as (x86, x64, ARM64), across bitness through a Detours helper; the one combination with no route, an x64 child of an x86 process on an ARM64 host, is refused with `ERROR_NOT_SUPPORTED`. The engine path reaches the loader in the system ANSI code page (or as its 8.3 short name); a root path with neither form is refused with that cause (ADR-007). |
-| 3 | Credentials | Credentials are stored in `.ppm/system/credentials.json`, indexed by target name *and* credential type. The host credential store is never written, never deleted from, and never enumerated into the application. Every call reads the file, and a change holds a lock from the read to the write, so the processes of an application see and keep each other's credentials; a change that cannot be saved fails. What an application encrypts for its user (`CryptProtectData`) is encrypted with a key of the portable root, `.ppm/system/secrets.key`; data Windows encrypted before is still opened by Windows, on the PC where it was made. Private keys an application saves by name (`NCryptCreatePersistedKey`) are kept in `.ppm/system/keys.json`; the key of a certificate is on the host as well, where Windows' TLS looks for it. Not covered: keys saved with the older `CryptAcquireContext`, and certificates imported with their key. See 3.2 for the at-rest representation. |
-| 4 | Shell Paths | Every folder whose Windows default lies in the user profile resolves to the same place under `Home/`, through the known-folder, CSIDL and item-list APIs, and is created when missing. Where the host user moved a folder to (Ex: `Downloads` on another drive) is ignored. The registry keys that record these folders (`User Shell Folders`, `Shell Folders`) name the same places. So do the environments Windows builds from the user's profile (`CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUser`). The Start menu folder, which Windows makes for every user, exists before the application starts. Machine-wide folders such as `ProgramData` keep their host path, unless the application's `env` block sets the `ProgramData` variable: the folder APIs then name that place too. |
+| 1 | Registry (CoW) | Host reads fall through unchanged; writes and deletes are kept, with tombstones, in `Profiles/<id>/system/registry.jsonl`. A deleted key masks host-only children through ancestor resolution. Enumeration presents one merged listing - host entries minus overlay masks plus overlay additions - and `RegQueryInfoKeyW` reports counts drawn from that same listing. The current user's hive is one place, whether reached as `HKEY_CURRENT_USER` or under `HKEY_USERS`. `HKEY_CLASSES_ROOT` shows the classes the application registered for its user or the PC. The guarantee holds for calls made directly to `ntdll.dll` too. A hive file an application loads for itself is its own and left alone. Not covered: a wait for changes to a key does not end when the application changes it, a transaction is not undone, and renaming a key is refused. A key handle the engine did not see being opened is named by asking Windows; a `Reg*` mutation on one that has no name in the machine or user hives is refused with `ERROR_INVALID_HANDLE` rather than written through to the host. See 3.3 for durability. |
+| 2 | Process Spawning | Every spawned child is re-injected with the engine and inherits all boundaries, through `CreateProcessW`, `CreateProcessA` **and** `CreateProcessAsUserW` - each reaches `CreateProcessInternal*` independently, so all three are intercepted - and through `CreateProcessWithTokenW` and `CreateProcessWithLogonW`, where a Windows service starts the child on the caller's behalf. A child of the last two receives the caller's environment unless the caller supplies one. Where an environment the caller supplies lacks `PPM_ROOT`, `PPM_PROFILE` or `PPM_PROFILE_DIR`, the engine adds it, so the child stays in the profile; an engine without a profile does not load, and its process does not start. A child the application creates suspended is checked again when it is resumed, because the application may have changed it. Injection is fail-fast: if the engine cannot verify a child as injectable (mitigation-policy query failure), cannot inject it, cannot start it, or the engine itself is missing, the spawn fails with the real OS error - a child never runs unisolated except when its own mitigation policy (CIG/ACG) forbids injection, in which case it runs in its own sandbox by documented design. `ppm run` applies the same rule to the root launch: a missing engine is an error, never a silent unisolated launch. Every process - root or child - is injected with the engine build for the machine it runs as (x86, x64, ARM64), across bitness through a Detours helper; the one combination with no route, an x64 child of an x86 process on an ARM64 host, is refused with `ERROR_NOT_SUPPORTED`. The engine path reaches the loader in the system ANSI code page (or as its 8.3 short name); a root path with neither form is refused with that cause (ADR-007). |
+| 3 | Credentials | Credentials are stored in `Profiles/<id>/system/credentials.json`, indexed by target name *and* credential type. The host credential store is never written, never deleted from, and never enumerated into the application. Every call reads the file, and a change holds a lock from the read to the write, so the processes of an application see and keep each other's credentials; a change that cannot be saved fails. What an application encrypts for its user (`CryptProtectData`) is encrypted with a key of the profile, `Profiles/<id>/system/secrets.key`; data Windows encrypted before is still opened by Windows, on the PC where it was made. Private keys an application saves by name (`NCryptCreatePersistedKey`) are kept in `Profiles/<id>/system/keys.json`; the key of a certificate is on the host as well, where Windows' TLS looks for it. Not covered: keys saved with the older `CryptAcquireContext`, and certificates imported with their key. See 3.2 for the at-rest representation. |
+| 4 | Shell Paths | Every folder whose Windows default lies in the user profile resolves to the same place under the profile's `Home/`, through the known-folder, CSIDL and item-list APIs, and is created when missing. Where the host user moved a folder to (Ex: `Downloads` on another drive) is ignored. The registry keys that record these folders (`User Shell Folders`, `Shell Folders`) name the same places. So do the environments Windows builds from the user's profile (`CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUser`). The Start menu folder, which Windows makes for every user, exists before the application starts. Machine-wide folders such as `ProgramData` keep their host path, unless the application's `env` block sets the `ProgramData` variable: the folder APIs then name that place too. |
 | 5 | Process Identity | A root-scoped identity exists from the first instant of process execution; app-initiated identity calls are re-parented into the same namespace. |
 | 6 | Startup | Windows never starts a program for an application, because it would start it without the engine. The Task Scheduler's COM classes are refused with `E_ACCESSDENIED` and `RegisterApplicationRestart` with `E_FAIL`. An application that runs as administrator is refused Explorer's `ShellWindows` class the same way, through which it would have Explorer start a program without those rights. `Run` entries and startup shortcuts are kept in the portable root by boundaries 1 and 4 (ADR-011). |
 
@@ -86,7 +115,7 @@ application's own `SetCurrentProcessExplicitAppUserModelID` calls.
 ### 3.2 Credential Store At Rest
 
 Credential blobs are stored hex-encoded. That is an encoding, **not** encryption: anyone who
-can read `.ppm/system/credentials.json` can recover every secret in it.
+can read `Profiles/<id>/system/credentials.json` can recover every secret in it.
 
 This follows from the goal rather than from an omission. A store that must decrypt itself on
 any machine the volume is plugged into has nowhere to keep a key that an attacker holding the
@@ -94,10 +123,10 @@ volume does not also hold. DPAPI would bind the file to one user on one machine 
 portability; a key kept beside the ciphertext protects nothing while claiming to.
 
 Applications that encrypt their own files with `CryptProtectData` expect a key from the system.
-They get one kept in `.ppm/system/secrets.key`, so that their files stay readable on the next
+They get one kept in `Profiles/<id>/system/secrets.key`, so that their files stay readable on the next
 PC. It does not protect them from whoever holds the volume: a browser's saved sign-ins can be
 read by anyone who has the folder. See [ADR-013](docs/adr/013-encrypt-for-the-portable-root.md).
-The private keys in `.ppm/system/keys.json` are readable in the same way.
+The private keys in `Profiles/<id>/system/keys.json` are readable in the same way.
 
 The guarantee this boundary provides is therefore **isolation, not confidentiality**:
 application secrets never reach the host credential manager, and the real user's secrets never
@@ -140,9 +169,12 @@ is migrated into the journal's first snapshot record rather than discarded.
 ### 3.4 Launch Environment Precedence
 
 Highest wins; conflicts resolve case-insensitively, and duplicate keys never reach the child block:
-1. Portable core vars - `USERPROFILE`, `HOME`, `HOMEDRIVE`, `HOMEPATH`, `LOCALAPPDATA`, `APPDATA`, `TEMP`, `TMP`, `PPM_ROOT`, `PPM_APP_NAME`. These are the isolation boundary itself and cannot be redefined by any manifest block.
-2. The launching app's `env` block - app-specific values beat global ones.
-3. `global_env` blocks from every manifest entry - injected when *any* app launches, so an engine entry (e.g. `webview2`) provisions its SDK variables for all apps from its own block. Values expand the `{root}`, `{home}`, `{arch}` templates. No presence gating: the vars inject as declared; delete the block (or entry) to disable.
+1. Portable core vars - `USERPROFILE`, `HOME`, `HOMEDRIVE`, `HOMEPATH`, `LOCALAPPDATA`, `APPDATA`, `TEMP`, `TMP`, `WEBVIEW2_USER_DATA_FOLDER`, `PPM_ROOT`, `PPM_PROFILE`, `PPM_PROFILE_DIR`, `PPM_APP_NAME`. These are the isolation boundary itself and cannot be redefined by any configuration file.
+2. The profile's `env` block (2.3).
+3. The launching app's `env` block.
+4. `global_env` blocks of the entries the profile uses, its `apps` and everything they depend on, so an engine entry (e.g. `webview2`) provisions its SDK variables from its own block. Whether the entry is installed does not matter.
+
+Values expand the templates `{root}`, `{profile}` (the profile's folder), `{home}` and `{arch}`.
 
 The host's `OneDrive*` variables are dropped: they name the host user's cloud folder. The templates also expand in an application's `default_args`.
 
@@ -204,13 +236,15 @@ does not contain can have a gap that is not listed.
 ```
 .ppm/apps.json          the user's own applications
 .ppm/catalog.json       the catalog as last downloaded (2.2)
-.ppm/apps.schema.json   generated schema
-.ppm/system/            registry.jsonl (op journal), credentials.json (portable overlays), *.lock (their locks)
+.ppm/profiles.json      the profiles and the applications each one uses (2.3)
+.ppm/profiles.lock      held while ppm changes profiles.json or moves an older root over
+.ppm/*.schema.json      generated schemas
 .ppm/lib/<machine>/     redirector64.dll + redirector32.dll per 64-bit machine (deployed by init; ADR-007)
 .ppm/cache/             download staging
 .ppm/logs/              ppm.<date>.log, redirector.<date>.log (daily, 7 kept; filter: PPM_LOG, default info)
 Apps/<arch>/<target>/    installed binaries
-Home/                    the applications' user profile
+Profiles/<id>/Home/      the applications' user profile
+Profiles/<id>/system/    registry.jsonl (op journal), credentials.json, keys.json, secrets.key, *.lock (their locks)
 ```
 
 ## 5. Probe & Exit-Code Contract

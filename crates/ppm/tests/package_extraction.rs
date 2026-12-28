@@ -31,7 +31,7 @@ fn test_zip_extraction_with_real_fixture() {
         extract_subpath: None,
         inner_archive: None,
     };
-    let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
+    let res = extract_package(&fixture_path, &config, Some(&executable), CpuArch::X64, &dest_dir);
     assert!(res.is_ok(), "Zip extraction must succeed: {res:?}");
 
     assert!(dest_dir.is_dir());
@@ -51,7 +51,7 @@ fn test_sevenz_extraction_with_real_fixture() {
         extract_subpath: None,
         inner_archive: None,
     };
-    let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
+    let res = extract_package(&fixture_path, &config, Some(&executable), CpuArch::X64, &dest_dir);
     assert!(res.is_ok(), "7-Zip extraction must succeed: {res:?}");
 
     assert!(dest_dir.is_dir());
@@ -71,7 +71,7 @@ fn test_cab_pure_rust_extraction_with_real_fixture() {
         extract_subpath: None,
         inner_archive: None,
     };
-    let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
+    let res = extract_package(&fixture_path, &config, Some(&executable), CpuArch::X64, &dest_dir);
     assert!(res.is_ok(), "CAB pure Rust extraction must succeed: {res:?}");
 
     assert!(dest_dir.is_dir());
@@ -91,7 +91,7 @@ fn test_msi_embedded_pure_rust_extraction_with_real_fixture() {
         extract_subpath: None,
         inner_archive: None,
     };
-    let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
+    let res = extract_package(&fixture_path, &config, Some(&executable), CpuArch::X64, &dest_dir);
     assert!(
         res.is_ok(),
         "MSI embedded pure Rust extraction must succeed: {res:?}"
@@ -135,7 +135,7 @@ fn msi_extraction_reads_only_the_cabinets_its_media_table_names() {
     extract_package(
         &package_dir.join("msi_with_external_cab.msi"),
         &config,
-        &relative("create_msi_with_external_cab.wxs"),
+        Some(&relative("create_msi_with_external_cab.wxs")),
         CpuArch::X64,
         &dest_dir,
     )
@@ -160,7 +160,7 @@ fn test_msi_external_cab_pure_rust_extraction_with_real_fixture() {
         extract_subpath: None,
         inner_archive: None,
     };
-    let res = extract_package(&fixture_path, &config, &executable, CpuArch::X64, &dest_dir);
+    let res = extract_package(&fixture_path, &config, Some(&executable), CpuArch::X64, &dest_dir);
     assert!(
         res.is_ok(),
         "MSI external cab pure Rust extraction must succeed: {res:?}"
@@ -188,7 +188,7 @@ fn a_binary_package_installs_under_its_declared_executable_name() {
     let res = extract_package(
         &bin_path,
         &config,
-        &relative("bin/utility.exe"),
+        Some(&relative("bin/utility.exe")),
         CpuArch::X64,
         &dest_dir,
     );
@@ -215,7 +215,7 @@ fn test_staging_directory_raii_cleanup_on_failure() {
     let res = extract_package(
         &invalid_file,
         &config,
-        &relative("app.exe"),
+        Some(&relative("app.exe")),
         CpuArch::X64,
         &dest_dir,
     );
@@ -243,13 +243,27 @@ fn reinstall_removes_files_the_new_release_no_longer_ships() {
     // A first release carrying a module that the second one drops.
     let first = temp_dir.path().join("first.zip");
     write_zip(&first, &[("app.exe", b"v1"), ("legacy_module.dll", b"obsolete")]);
-    extract_package(&first, &config, &relative("app.exe"), CpuArch::X64, &dest_dir).expect("first install");
+    extract_package(
+        &first,
+        &config,
+        Some(&relative("app.exe")),
+        CpuArch::X64,
+        &dest_dir,
+    )
+    .expect("first install");
     assert!(dest_dir.join("legacy_module.dll").is_file());
 
     // The second release ships only the executable.
     let second = temp_dir.path().join("second.zip");
     write_zip(&second, &[("app.exe", b"v2")]);
-    extract_package(&second, &config, &relative("app.exe"), CpuArch::X64, &dest_dir).expect("reinstall");
+    extract_package(
+        &second,
+        &config,
+        Some(&relative("app.exe")),
+        CpuArch::X64,
+        &dest_dir,
+    )
+    .expect("reinstall");
 
     assert_eq!(
         fs::read(dest_dir.join("app.exe")).unwrap(),
@@ -278,8 +292,14 @@ fn a_payload_without_the_declared_executable_leaves_the_previous_install_in_plac
         extract_subpath: None,
         inner_archive: None,
     };
-    let error = extract_package(&archive, &config, &relative("app.exe"), CpuArch::X64, &dest_dir)
-        .expect_err("the declared executable is missing");
+    let error = extract_package(
+        &archive,
+        &config,
+        Some(&relative("app.exe")),
+        CpuArch::X64,
+        &dest_dir,
+    )
+    .expect_err("the declared executable is missing");
 
     let message = format!("{error:#}");
     assert!(message.contains("app-2.0.exe, readme.txt"), "{message}");
@@ -300,7 +320,14 @@ fn swap_scratch_directories_do_not_survive_an_install() {
 
     let archive = temp_dir.path().join("payload.zip");
     write_zip(&archive, &[("app.exe", b"v1")]);
-    extract_package(&archive, &config, &relative("app.exe"), CpuArch::X64, &dest_dir).expect("install");
+    extract_package(
+        &archive,
+        &config,
+        Some(&relative("app.exe")),
+        CpuArch::X64,
+        &dest_dir,
+    )
+    .expect("install");
 
     let parent = dest_dir.parent().unwrap();
     assert!(
@@ -355,7 +382,7 @@ fn an_inner_archive_is_installed_without_the_installer_around_it() {
         extract_package(
             &package,
             &config(inner_archive),
-            &relative("app.exe"),
+            Some(&relative("app.exe")),
             CpuArch::X64,
             &dest_dir,
         )
@@ -482,7 +509,7 @@ fn tar_packages_install_whether_gzip_compressed_or_plain() {
         extract_package(
             &package,
             &tar_config(),
-            &relative("app.exe"),
+            Some(&relative("app.exe")),
             CpuArch::X64,
             &dest_dir,
         )
@@ -529,7 +556,7 @@ fn archive_entries_that_escape_the_install_directory_fail_the_install() {
         let error = extract_package(
             archive,
             &config,
-            &relative("app.exe"),
+            Some(&relative("app.exe")),
             CpuArch::X64,
             &deep.join("App"),
         )
@@ -562,7 +589,7 @@ fn a_tar_link_fails_the_install_instead_of_being_dropped() {
     let error = extract_package(
         &package,
         &tar_config(),
-        &relative("app.exe"),
+        Some(&relative("app.exe")),
         CpuArch::X64,
         &temp_dir.path().join("App"),
     )

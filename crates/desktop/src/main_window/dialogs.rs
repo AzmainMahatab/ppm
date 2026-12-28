@@ -34,7 +34,7 @@ fn confirm_uninstall(job: Job, main_window: WeakEntity<MainWindow>, window: &mut
         dialog
             .title(format!("Uninstall {}?", job.app_name))
             .description(
-                "Its settings and your files stay in the Home folder, ready if you install it again.",
+                "Its settings and your files stay in the Profiles folder, ready if you install it again.",
             )
             .ok_text("Uninstall")
             .ok_variant(ButtonVariant::Danger)

@@ -1,15 +1,22 @@
 use crate::core::app_list::replace_json;
 use crate::core::assets::ENGINE_FILES;
 use crate::core::layout::PortableLayout;
+use crate::core::profiles::Profiles;
 use crate::core::schema::write_schema_artifacts;
+use crate::engine::profiles;
 use anyhow::{Context, bail};
+use portable_profile::PortableProfile;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub fn init_environment(root: &Path) -> anyhow::Result<()> {
     scaffold_directories(root)?;
-    deploy_engines(root)?;
     ensure_own_apps(root)?;
+    // Why before the engines: it refuses while an application of an older root runs, whose children
+    //     could not start with engines that ask for a profile.
+    profiles::prepare(root)?;
+    deploy_engines(root)?;
+    scaffold_default_profile(root)?;
     regenerate_schema(root)?;
 
     Ok(())
@@ -17,33 +24,36 @@ pub fn init_environment(root: &Path) -> anyhow::Result<()> {
 
 fn scaffold_directories(root: &Path) -> anyhow::Result<()> {
     let ppm_dir = root.join(".ppm");
-    let home_dir = root.join("Home");
 
     let directories = [
-        ppm_dir.join("system"),
         ppm_dir.join("lib"),
         ppm_dir.join("cache"),
         ppm_dir.join("logs"),
         root.join("Apps").join("x64"),
         root.join("Apps").join("arm64"),
-        home_dir.join("AppData").join("Local"),
-        home_dir.join("AppData").join("Roaming"),
-        home_dir.join("AppData").join("WebViewData"),
-        home_dir.join("Documents"),
     ];
 
-    for directory in &directories {
+    create_directories(&directories)
+}
+
+fn scaffold_default_profile(root: &Path) -> anyhow::Result<()> {
+    let profiles = Profiles::read(root)?;
+    let folder = PortableLayout::new(root).profile(profiles.default_profile().0.as_str());
+    create_directories(&PortableProfile::new(&folder.home()).folders())
+}
+
+fn create_directories(directories: &[PathBuf]) -> anyhow::Result<()> {
+    for directory in directories {
         fs::create_dir_all(directory)
             .with_context(|| format!("Failed to scaffold directory '{}'", directory.display()))?;
     }
-
     Ok(())
 }
 
 // Intention: Unconditionally deploy a fresh copy of every engine build into its machine folder.
 // Why: A previously extracted 0-byte or stale DLL must never survive an `init`; the embedded
 //      artifacts are rebuilt by Cargo on every redirector change and always reflect ground truth.
-fn deploy_engines(root: &Path) -> anyhow::Result<()> {
+pub(crate) fn deploy_engines(root: &Path) -> anyhow::Result<()> {
     let lib_dir = PortableLayout::new(root).engine_lib_dir();
     for engine in ENGINE_FILES {
         if engine.bytes.is_empty() {
@@ -91,7 +101,7 @@ fn ensure_own_apps(root: &Path) -> anyhow::Result<()> {
 // Intention: Always regenerate schema artifacts so they can never drift from the code-defined model.
 fn regenerate_schema(root: &Path) -> anyhow::Result<()> {
     write_schema_artifacts(root)?;
-    tracing::info!("✓ Regenerated apps.schema.json");
+    tracing::info!("✓ Regenerated apps.schema.json and profiles.schema.json");
 
     Ok(())
 }
@@ -108,16 +118,15 @@ mod tests {
         init_environment(root.path()).unwrap();
 
         for dir in [
-            ".ppm/system",
             ".ppm/lib",
             ".ppm/cache",
             ".ppm/logs",
             "Apps/x64",
             "Apps/arm64",
-            "Home/AppData/Local",
-            "Home/AppData/Roaming",
-            "Home/AppData/WebViewData",
-            "Home/Documents",
+            "Profiles/default/Home/AppData/Local/Temp",
+            "Profiles/default/Home/AppData/Roaming",
+            "Profiles/default/Home/AppData/WebViewData",
+            "Profiles/default/Home/Documents",
         ] {
             assert!(
                 root.path().join(dir).is_dir(),
@@ -139,6 +148,8 @@ mod tests {
             "the applications come from the catalog"
         );
         assert!(root.path().join(".ppm/apps.schema.json").is_file());
+        assert!(root.path().join(".ppm/profiles.schema.json").is_file());
+        assert!(!root.path().join("Home").exists() && !root.path().join(".ppm/system").exists());
     }
 
     #[test]

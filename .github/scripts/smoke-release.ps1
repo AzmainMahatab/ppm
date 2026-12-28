@@ -46,6 +46,8 @@ Copy-Item (Join-Path $env:SystemRoot "System32/hostname.exe") $appDir
   }
 }
 '@ | Set-Content -Path (Join-Path $root ".ppm/apps.json") -Encoding utf8
+'{ "profiles": { "default": { "apps": ["hostname"] } } }' |
+    Set-Content -Path (Join-Path $root ".ppm/profiles.json") -Encoding utf8
 
 $output = & $ppm run hostname
 if ($LASTEXITCODE -ne 0) { throw "ppm run exited $LASTEXITCODE" }

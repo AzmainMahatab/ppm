@@ -6,7 +6,7 @@ use ppm::package::http::HttpClients;
 use crate::cli::progress::ConsoleProgress;
 use ppm::core::app_list::AppList;
 use ppm::package::catalog::{self, CatalogSource};
-use ppm::package::install::{ReinstallPolicy, install_plan, run_install_cycle};
+use ppm::package::install::{ReinstallPolicy, install};
 
 pub(crate) fn run(root: &Path, app: &str, arch: Option<ArchTarget>, force: bool) -> anyhow::Result<()> {
     let target_archs = arch
@@ -23,12 +23,12 @@ pub(crate) fn run(root: &Path, app: &str, arch: Option<ArchTarget>, force: bool)
     let clients = HttpClients::from_environment()?;
     catalog::refresh_or_keep(&clients, root, &CatalogSource::official());
     let list = AppList::read(root)?;
-    let plan = install_plan(&list, app, &target_archs)?;
-    run_install_cycle(
+    install(
         &clients,
         root,
-        &list.manifests,
-        &plan,
+        &list,
+        app,
+        &target_archs,
         policy,
         &ConsoleProgress::default(),
     )?;

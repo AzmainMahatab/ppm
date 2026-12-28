@@ -37,7 +37,7 @@ const PE_HEADER_PREFIX_LEN: u64 = 4096;
 /// An installer with a single archive offers no choice, so that archive is unpacked as it is.
 pub fn extract_for_arch(
     installer: &Path,
-    executable: &RelativePath,
+    executable: Option<&RelativePath>,
     arch: CpuArch,
     dest_dir: &Path,
 ) -> Result<()> {
@@ -49,7 +49,16 @@ pub fn extract_for_arch(
             installer.display()
         ),
         [only] => *only,
-        several => select_for_arch(installer, several, executable, arch)?,
+        several => {
+            let executable = executable.with_context(|| {
+                format!(
+                    "'{}' holds {} archives, and without an 'executable' in the entry none can be told to be for {arch}",
+                    installer.display(),
+                    several.len()
+                )
+            })?;
+            select_for_arch(installer, several, executable, arch)?
+        }
     };
     sevenz_rust2::decompress(chosen.open(installer)?, dest_dir)
         .with_context(|| format!("7-Zip decompression failed for '{}'", installer.display()))
@@ -303,7 +312,7 @@ mod tests {
 
         for (arch, expected) in [(CpuArch::X64, &x64), (CpuArch::Arm64, &arm64)] {
             let dest = dir.path().join(arch.as_str());
-            extract_for_arch(&setup, &app_exe(), arch, &dest).expect("extract");
+            extract_for_arch(&setup, Some(&app_exe()), arch, &dest).expect("extract");
             assert_eq!(&std::fs::read(dest.join("App.exe")).expect("read"), expected);
         }
     }
@@ -317,7 +326,7 @@ mod tests {
             &[archive(&[("helper.dll", b"x")]), archive(&[("App.exe", &x64)])],
         );
 
-        let error = extract_for_arch(&setup, &app_exe(), CpuArch::Arm64, &dir.path().join("out"))
+        let error = extract_for_arch(&setup, Some(&app_exe()), CpuArch::Arm64, &dir.path().join("out"))
             .expect_err("no arm64 build")
             .to_string();
         assert!(error.contains("built for arm64"), "{error}");

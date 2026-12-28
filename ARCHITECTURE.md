@@ -12,8 +12,8 @@ Technical specification and architectural design of `ppm`.
 graph TD
     subgraph Distribution["Distribution Layout"]
         PPM["ppm.exe - Master Binary at Root"]
-        PPMDir[".ppm/ (catalog.json, apps.json, system/, lib/, cache/, logs/)"]
-        HomeDir["Home/ (User Profile)"]
+        PPMDir[".ppm/ (catalog.json, apps.json, profiles.json, lib/, cache/, logs/)"]
+        ProfilesDir["Profiles/<id>/ (Home/ and system/)"]
         BatLaunchers["Root .bat Launchers"]
 
         subgraph AppsStructure["Apps/ Hierarchy"]
@@ -22,7 +22,7 @@ graph TD
         end
     end
 
-    PPM -->|ppm init| PPMDir & X64Dir & ARM64Dir & HomeDir & BatLaunchers
+    PPM -->|ppm init| PPMDir & X64Dir & ARM64Dir & ProfilesDir & BatLaunchers
     PPM -->|ppm install <app>| DepResolver["Dependency Resolution -> Installs to Apps/<arch>/<target_dir>"]
     PPM -->|ppm run <app>| HostDetect["Architecture Resolution via GetNativeSystemInfo"]
     HostDetect -->|Routes to Apps/<arch>/<target_dir>| Isolate["Creates suspended, injects the engine for its machine, resumes"]
@@ -43,11 +43,8 @@ graph TD
 ├── .ppm/                               # Engine runtime data
 │   ├── catalog.json                    # The application catalog as last downloaded (ADR-010)
 │   ├── apps.json                       # The user's own applications
-│   ├── apps.schema.json                # Generated JSON Schema
-│   │
-│   ├── system/                         # Portable overlays
-│   │   ├── registry.jsonl              # Copy-on-Write registry overlay (append-only journal)
-│   │   └── credentials.json            # Portable credential store (plaintext at rest)
+│   ├── profiles.json                   # The profiles and the applications each one uses
+│   ├── *.schema.json                   # Generated JSON Schemas of the two
 │   │
 │   ├── lib/                            # Engine builds, one folder per 64-bit machine
 │   │   ├── x64/                        # redirector64.dll (x64) + redirector32.dll (x86)
@@ -70,13 +67,18 @@ graph TD
 │       ├── Antigravity/
 │       └── WebView2/
 │
-└── Home/                               # User Profile
-    ├── AppData/
-    │   ├── Local/                      # %LOCALAPPDATA%
-    │   ├── Roaming/                    # %APPDATA%
-    │   └── WebViewData/                # %WEBVIEW2_USER_DATA_FOLDER%
-    ├── Documents/
-    └── ...
+└── Profiles/                           # What the applications save, one folder per profile
+    └── default/
+        ├── Home/                       # User Profile
+        │   ├── AppData/
+        │   │   ├── Local/              # %LOCALAPPDATA%
+        │   │   ├── Roaming/            # %APPDATA%
+        │   │   └── WebViewData/        # %WEBVIEW2_USER_DATA_FOLDER%
+        │   ├── Documents/
+        │   └── ...
+        └── system/                     # Portable overlays
+            ├── registry.jsonl          # Copy-on-Write registry overlay (append-only journal)
+            └── credentials.json        # Portable credential store (plaintext at rest)
 ```
 
 ---
@@ -112,7 +114,7 @@ graph TD
 | **`RegCreateKeyExW`** | `kernelbase.dll` / `advapi32.dll` | Creates key in the portable overlay; registers handle in `VirtualHandleTable`. A key the host already holds is opened read-only so its data shows through; the host registry never gets a new key. The disposition reports whether the key existed in the application's view. |
 | **`RegQueryValueExW`** | `kernelbase.dll` / `advapi32.dll` | Queries the portable overlay and tombstones; falls back to host OS for unshadowed reads. Unreadable stored bytes read as absent rather than unmasking host data. |
 | **`RegGetValueW`** | `kernelbase.dll` / `advapi32.dll` | Resolves `lpSubKey` against the overlay. Without this hook the API opened its subkey through an internal entry point and the read escaped to the host. Applies the `RRF_RT_*` type filter, REG_EXPAND_SZ expansion and the string NUL-termination guarantee. |
-| **`RegSetValueExW`** | `kernelbase.dll` / `advapi32.dll` | Stores the typed value in memory and appends one record to the `.ppm/system/registry.jsonl` journal. Appending is O(1) and cannot erase another process's records - the previous shape re-serialized the whole hive per write, so one injected process's snapshot silently dropped the keys another had written. |
+| **`RegSetValueExW`** | `kernelbase.dll` / `advapi32.dll` | Stores the typed value in memory and appends one record to the `Profiles/<id>/system/registry.jsonl` journal. Appending is O(1) and cannot erase another process's records - the previous shape re-serialized the whole hive per write, so one injected process's snapshot silently dropped the keys another had written. |
 | **`RegDeleteValueW`, `RegDeleteKeyW`, `RegDeleteKeyExW`, `RegDeleteTreeW`/`A`** | `kernelbase.dll` / `advapi32.dll` | Records tombstones in the overlay store, masking host values and keys. `RegDeleteKeyExW` and `RegDeleteTreeW` reach `RegDeleteKeyExInternalW` without passing through `RegDeleteKeyW`, so leaving them unhooked deleted keys in the **real host registry**. Tombstones resolve through ancestors, so a deleted key also masks host-only children; `RegDeleteTreeW` keeps the key and masks its subkeys and values. |
 | **`RegSetValueExA`, `RegSetKeyValueW/A`, `RegSetValueW/A`, `RegDeleteValueA`, `RegDeleteKeyValueW/A`, `RegOpenKeyExA`, `RegCreateKeyExA`** | `kernelbase.dll` / `advapi32.dll` | Same overlay behavior as the wide writes, deletes, opens and creates above. The ANSI entry points convert names and text payloads from the ANSI code page and use the shared store path. Without these hooks the legacy writers reached the host registry (`RegSetValueExA`, `RegSetKeyValueA`, `RegSetValueA`, `RegDeleteValueA`), or were refused because a handle opened through `RegOpenKeyExA` was unknown. |
 | **`RegQueryValueExA`, `RegGetValueA`** | `kernelbase.dll` / `advapi32.dll` | Serve overlay values through the shared read path, encoding text payloads to the ANSI code page. Without these hooks an overlay value read through the ANSI API returned `ERROR_FILE_NOT_FOUND`. |
@@ -120,12 +122,12 @@ graph TD
 | **`RegEnumKeyExW`, `RegEnumValueW`, `RegQueryInfoKeyW`** | `kernelbase.dll` / `advapi32.dll` | Serve one merged listing: the host's own entries, minus everything the overlay masks, plus everything it added, with names spelled as the application wrote them. All three read the same per-handle snapshot, because `RegQueryInfoKeyW` reports the counts a caller sizes its buffers and bounds its loop from - a count that disagreed with the walk would make callers miss entries or stop early. The snapshot is invalidated by an overlay generation counter and dropped when the handle closes. |
 | **`RegOpenCurrentUser`** | `kernelbase.dll` / `advapi32.dll` | Registers the returned handle as the `HKCU` hive so operations on it stay tracked. |
 | **`RegCloseKey`** | `kernelbase.dll` / `advapi32.dll` | Cleans up handles in `VirtualHandleTable`. |
-| **`CredReadW`/`A`, `CredWriteW`/`A`, `CredDeleteW`/`A`, `CredEnumerateW`/`A`** | `advapi32.dll` | Intercepts credentials and persists to `.ppm/system/credentials.json` (plaintext at rest - see SPEC §3). Reads, deletes and enumerations are clean-roomed: the host credential store is never modified and never leaks into the application. |
-| **`CryptProtectData`, `CryptUnprotectData`** | `crypt32.dll` | Encrypt with a key kept in `.ppm/system/secrets.key`, so an application's saved sign-ins can be read on the next PC. Data Windows encrypted is passed on to Windows. See [ADR-013](docs/adr/013-encrypt-for-the-portable-root.md). |
-| **`NCryptCreatePersistedKey`, `NCryptOpenKey`, `NCryptFinalizeKey`, `NCryptDeleteKey`, `NCryptEnumKeys`, `NCryptFreeObject`, `NCryptFreeBuffer`, `NCryptGetProperty`, `NCryptSetProperty`** | `ncrypt.dll` | Keep keys saved by name in `.ppm/system/keys.json` and give them to the application from memory. A key only the host has is opened there. See [ADR-014](docs/adr/014-keep-saved-keys-in-memory.md). |
+| **`CredReadW`/`A`, `CredWriteW`/`A`, `CredDeleteW`/`A`, `CredEnumerateW`/`A`** | `advapi32.dll` | Intercepts credentials and persists to `Profiles/<id>/system/credentials.json` (plaintext at rest - see SPEC §3). Reads, deletes and enumerations are clean-roomed: the host credential store is never modified and never leaks into the application. |
+| **`CryptProtectData`, `CryptUnprotectData`** | `crypt32.dll` | Encrypt with a key kept in `Profiles/<id>/system/secrets.key`, so an application's saved sign-ins can be read on the next PC. Data Windows encrypted is passed on to Windows. See [ADR-013](docs/adr/013-encrypt-for-the-portable-root.md). |
+| **`NCryptCreatePersistedKey`, `NCryptOpenKey`, `NCryptFinalizeKey`, `NCryptDeleteKey`, `NCryptEnumKeys`, `NCryptFreeObject`, `NCryptFreeBuffer`, `NCryptGetProperty`, `NCryptSetProperty`** | `ncrypt.dll` | Keep keys saved by name in `Profiles/<id>/system/keys.json` and give them to the application from memory. A key only the host has is opened there. See [ADR-014](docs/adr/014-keep-saved-keys-in-memory.md). |
 | **`CertCreateSelfSignCertificate`, `CryptFindCertificateKeyProvInfo`, `CertSetCertificateContextProperty`** | `crypt32.dll` | Places the application's key on the host when it becomes the key of a certificate: Windows' TLS looks for it there. |
-| **`SHGetKnownFolderPath`, `SHGetKnownFolderIDList`, `SHGetFolderPathW`/`A`, `SHGetFolderLocation`, `SHGetSpecialFolderPathW`/`A`, `SHGetSpecialFolderLocation`** | `shell32.dll`, `windows.storage.dll` | Asks Windows for the folder's default path; a default inside the host user's profile is moved to the same place under `<root>\Home`. One rule covers every per-user folder, where a list of folder ids missed `Downloads`, `LocalLow` and `Saved Games`. |
-| **`GetUserProfileDirectoryW`/`A`** | `userenv.dll` | Returns `<root>\Home` as user profile directory. The two forms are separate implementations. |
+| **`SHGetKnownFolderPath`, `SHGetKnownFolderIDList`, `SHGetFolderPathW`/`A`, `SHGetFolderLocation`, `SHGetSpecialFolderPathW`/`A`, `SHGetSpecialFolderLocation`** | `shell32.dll`, `windows.storage.dll` | Asks Windows for the folder's default path; a default inside the host user's profile is moved to the same place under the profile's `Home`. One rule covers every per-user folder, where a list of folder ids missed `Downloads`, `LocalLow` and `Saved Games`. |
+| **`GetUserProfileDirectoryW`/`A`** | `userenv.dll` | Returns the profile's `Home` as user profile directory. The two forms are separate implementations. |
 | **`CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUserW`/`A`** | `userenv.dll` | Windows builds these variables from the user's profile, not from the caller's environment, so `%LOCALAPPDATA%` was the host's. The portable profile's variables are put into the block, and strings are expanded against it. Windows' account library finds its cache this way. The ANSI expansion calls the wide one, but in an x64 process on ARM64 that call bypasses the hook, so both are hooked. |
 | **`SetCurrentProcessExplicitAppUserModelID`** | `shell32.dll` | Proactively sets a root-scoped identity (`PPM.Portable.<root-hash>.<App>`) during DLL attach, and maps app-initiated calls into the same isolated domain. |
 | **`CoCreateInstance`, `CoCreateInstanceEx`, `CoGetClassObject`** | `combase.dll` | Refuse the two Task Scheduler classes, and to an administrator's application Explorer's `ShellWindows`; forward every other class. A service stores the tasks, so no hook on the application's own writes sees them - see ADR-011. |
@@ -163,7 +165,7 @@ during their own start-up, and applications aborted at launch with exit code 1.
 
 ```mermaid
 graph TD
-    Inspect["AppDefinition.executable_for_arch"] --> Exists{File exists on disk?}
+    Inspect["AppDefinition.is_installed_for_arch"] --> Exists{Executable, or the folder of a runtime, on disk?}
     Exists -->|No| NotInstalled["Status: NOT INSTALLED"]
     Exists -->|Yes| Win32PE["Query Win32 GetFileVersionInfoW & VerQueryValueW"]
     Win32PE -->|Found VS_VERSIONINFO| ReadPE["Extract ProductVersion from PE Header"]
@@ -182,7 +184,7 @@ crates/redirector/src/
 ├── lib.rs                          # DLL Entrypoint (helper check, import restore), Hook Orchestration
 │                                   # & ordinal-1 helper export (ppm_finish_helper)
 ├── host_modules.rs                 # The hooked system modules as static imports (ADR-008)
-├── paths.rs                        # Path Resolution (Home/, .ppm/logs/, .ppm/system/)
+├── paths.rs                        # Path Resolution (the profile's Home/ and system/, .ppm/logs/)
 ├── detour.rs                       # Hook Attach, Re-Entrancy Guard & Export-Resolution Seam
 ├── winstr.rs                       # Win16 String, UTF-16 Encoding & COM-Task Allocators
 ├── persist.rs                      # Loud-Failure JSON State Persistence (load/persist)
@@ -191,7 +193,7 @@ crates/redirector/src/
 ├── registry/                       # Registry Isolation
 │   ├── mod.rs                      # Registry module export & initialization
 │   ├── store.rs                    # In-Memory Hive, Ancestor-Aware Tombstones & Op Model
-│   ├── journal.rs                  # Append-Only Op Journal, Replay & Compaction (.ppm/system/registry.jsonl)
+│   ├── journal.rs                  # Append-Only Op Journal, Replay & Compaction (registry.jsonl)
 │   ├── change_counter.rs           # Shared Count of Journal Appends, Asked Before Every Read
 │   ├── user_folders.rs             # Folder Values Beneath the Overlay, Naming `Home`
 │   ├── enumeration.rs              # Host+Overlay Merged Listing & Per-Handle Snapshot Cache
@@ -204,15 +206,16 @@ crates/redirector/src/
 ├── process/                        # Process Isolation
 │   ├── mod.rs                      # Process module export & initialization
 │   ├── hooks.rs                    # CreateProcessW / A / AsUserW / WithTokenW / WithLogonW Detour Hooks
+│   ├── environment.rs              # Puts the engine's variables back into a child's environment
 │   └── held.rs                     # Second check of children the application created suspended
 │
 ├── credentials/                    # Credential Store Isolation
 │   ├── mod.rs                      # Credentials module export & initialization
-│   ├── sealed.rs                   # Encryption With the Portable Root's Own Key (.ppm/system/secrets.key)
+│   ├── sealed.rs                   # Encryption With the Profile's Own Key (secrets.key)
 │   ├── protection.rs               # CryptProtectData / CryptUnprotectData Detours
-│   ├── keys.rs                     # Saved Private Keys (.ppm/system/keys.json)
+│   ├── keys.rs                     # Saved Private Keys (keys.json)
 │   ├── key_storage.rs              # NCrypt* Detours: Named Keys, Given From Memory
-│   ├── vault.rs                    # Portable Credential Vault, keyed by target+type (.ppm/system/credentials.json)
+│   ├── vault.rs                    # Portable Credential Vault, keyed by target+type (credentials.json)
 │   └── hooks.rs                    # Cred* API Detours
 │
 ├── startup.rs                      # Refuses what would have Windows start a program - ADR-011
@@ -245,6 +248,7 @@ crates/ppm/src/
 │   ├── config.rs                   # AppManifests, AppDefinition (serde/schemars), reference checks
 │   ├── layout.rs                   # PortableLayout: the single owner of on-disk locations
 │   ├── log_file.rs                 # The rotating file under .ppm/logs each program writes to
+│   ├── profiles.rs                 # Profiles, Profile (serde/schemars), checks against the AppList
 │   ├── relpath.rs                  # Relative paths confined to their base directory
 │   ├── root.rs                     # Root Resolution
 │   ├── schema.rs                   # JSON Schema artifact writer
@@ -252,7 +256,8 @@ crates/ppm/src/
 │
 ├── engine/                         # Engine Domain
 │   ├── mod.rs
-│   ├── init.rs                     # Workspace Scaffolding (.ppm/, Apps/, Home/)
+│   ├── init.rs                     # Workspace Scaffolding (.ppm/, Apps/, the default profile)
+│   ├── profiles.rs                 # Enables and disables applications; moves an older root over - ADR-015
 │   ├── runner.rs                   # Process Execution & Win32 Argument Quoting
 │   ├── rights.rs                   # Ordinary User or Administrator - ADR-012
 │   ├── running.rs                  # Which installed applications have a process running

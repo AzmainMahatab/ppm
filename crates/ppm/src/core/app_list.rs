@@ -454,7 +454,13 @@ mod tests {
 
         let list = AppList::merge(catalog, own(json!({}))).expect("merge");
 
-        assert_eq!(list.manifests.apps["a"].executable.as_str(), "app.exe");
+        assert_eq!(
+            list.manifests.apps["a"]
+                .executable
+                .as_ref()
+                .map(|path| path.as_str()),
+            Some("app.exe")
+        );
         assert_eq!(
             list.check_offered("a").expect_err("not offered").to_string(),
             "A needs ppm 999.0.0 or newer"

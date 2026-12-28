@@ -77,7 +77,7 @@ Start-Sleep $CloseSeconds
 $left = @(Compare-Object $before @(Get-Autostart) | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
 "== $App, $($Direct ? 'without ppm' : 'under ppm'): $($left.Count) changes to what Windows starts by itself"
 $left
-$journal = Join-Path $Root ".ppm/system/registry.jsonl"
+$journal = Join-Path $Root "Profiles/default/system/registry.jsonl"
 if (-not $Direct -and (Test-Path $journal)) {
     "== kept in the portable root"
     Select-String -Path $journal -Pattern 'CurrentVersion\\\\Run' | ForEach-Object Line

@@ -94,14 +94,16 @@ impl App {
         let installed = app.installed_arch_for(root, host).map(|arch| Installed {
             version: detect_local_version(root, app, arch).map(SharedString::from),
             directory: app.app_dir_for_arch(root, arch),
-            icon: icons.icon(&app.executable_for_arch(root, arch), icon_size),
+            icon: app
+                .executable_for_arch(root, arch)
+                .and_then(|executable| icons.icon(&executable, icon_size)),
         });
         Self {
             id: SharedString::from(id.to_string()),
             name: SharedString::from(app.name.clone()),
             description: SharedString::from(app.description.clone().unwrap_or_default()),
             homepage: app.homepage.clone().map(SharedString::from),
-            is_component: app.global_env.is_some(),
+            is_component: app.is_runtime(),
             is_available: app.best_arch_for(host).is_some(),
             withheld: None,
             installed,

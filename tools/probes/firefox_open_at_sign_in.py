@@ -74,7 +74,7 @@ def host_entries() -> list[str]:
 
 
 def journal_entries(root: Path) -> list[str]:
-    lines = (root / ".ppm/system/registry.jsonl").read_text(encoding="utf-8").splitlines()
+    lines = (root / "Profiles/default/system/registry.jsonl").read_text(encoding="utf-8").splitlines()
     return [line for line in lines if PREFIX in line and "CurrentVersion" in line]
 
 

@@ -32,7 +32,7 @@ fn portable_root(installed: &[&str]) -> tempfile::TempDir {
         })
     };
     let mut engine = app("Engine");
-    engine["global_env"] = serde_json::json!({"ENGINE_DIR": "{root}"});
+    engine.as_object_mut().expect("entry").remove("executable");
     let manifest = serde_json::json!({ "apps": {
         "alpha": app("Alpha"), "beta": app("Beta"), "engine": engine
     }});

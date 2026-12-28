@@ -3,7 +3,7 @@ use crate::core::relpath::RelativePath;
 use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -62,11 +62,14 @@ pub struct AppDefinition {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requires_ppm: Option<semver::Version>,
     pub target_dir: RelativePath,
-    pub executable: RelativePath,
+    /// The program that is started, inside `target_dir`. A runtime that only other applications
+    /// use has none: it cannot be started and comes along with what depends on it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub executable: Option<RelativePath>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supported_arch: Option<Vec<CpuArch>>,
-    /// Arguments passed before the user's own. The `{root}`, `{home}` and `{arch}` templates
-    /// expand as they do in `env`.
+    /// Arguments passed before the user's own. The `{root}`, `{profile}`, `{home}` and `{arch}`
+    /// templates expand as they do in `env`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_args: Option<Vec<String>>,
     /// Start the application as administrator: Windows asks the user each time. Without it an
@@ -77,9 +80,9 @@ pub struct AppDefinition {
     pub dependencies: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub env: Option<BTreeMap<String, String>>,
-    /// Environment injected when *any* app launches, not just this one. Entries carrying
-    /// shared runtimes (engines/SDKs) own their variables here, so one block can provision
-    /// the whole portable environment without per-app opt-in lists.
+    /// Environment for every application of a profile that uses this entry, itself or through a
+    /// dependency. Shared runtimes (engines/SDKs) own their variables here, so one block
+    /// provisions the whole profile without per-app opt-in lists.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub global_env: Option<BTreeMap<String, String>>,
     pub version_check: VersionCheckConfig,
@@ -94,9 +97,11 @@ impl AppDefinition {
         root.join("Apps").join(arch.as_str()).join(&self.target_dir)
     }
 
-    /// Returns the full executable path for a specific CPU architecture: `<root>/Apps/<arch>/<target_dir>/<executable>`
-    pub fn executable_for_arch(&self, root: &Path, arch: CpuArch) -> PathBuf {
-        self.app_dir_for_arch(root, arch).join(&self.executable)
+    /// Returns the full executable path for a specific CPU architecture: `<root>/Apps/<arch>/<target_dir>/<executable>`,
+    /// or `None` for an entry that cannot be started.
+    pub fn executable_for_arch(&self, root: &Path, arch: CpuArch) -> Option<PathBuf> {
+        let executable = self.executable.as_ref()?;
+        Some(self.app_dir_for_arch(root, arch).join(executable))
     }
 
     /// Checks if this application explicitly supports the requested architecture.
@@ -123,9 +128,23 @@ impl AppDefinition {
             .find(|&arch| arch.runs_on(host) && self.is_installed_for_arch(root, arch))
     }
 
+    /// Whether the entry is a runtime that other applications use, not an application to open.
+    ///
+    /// Why `global_env` counts too: an older `ppm` needs an `executable` in every entry, so the
+    /// published catalog marks its runtimes only by that field.
+    pub fn is_runtime(&self) -> bool {
+        self.executable.is_none() || self.global_env.is_some()
+    }
+
     /// Checks if the application is installed for a specific CPU architecture.
+    ///
+    /// Why the folder answers for an entry without an executable: an install moves the complete
+    /// folder into place in one step, so it is there only when everything in it is.
     pub fn is_installed_for_arch(&self, root: &Path, arch: CpuArch) -> bool {
-        self.executable_for_arch(root, arch).is_file()
+        match self.executable_for_arch(root, arch) {
+            Some(executable) => executable.is_file(),
+            None => self.app_dir_for_arch(root, arch).is_dir(),
+        }
     }
 
     /// Checks if the application is installed on any supported CPU architecture.
@@ -272,6 +291,23 @@ impl AppManifests {
         }
         Ok(())
     }
+
+    /// `app_ids` and everything they depend on, directly or not.
+    pub fn with_dependencies<'a>(
+        &'a self,
+        app_ids: impl IntoIterator<Item = &'a String>,
+    ) -> BTreeSet<&'a str> {
+        let mut found = BTreeSet::new();
+        let mut open: Vec<&String> = app_ids.into_iter().collect();
+        while let Some(id) = open.pop() {
+            if found.insert(id.as_str())
+                && let Some(app) = self.apps.get(id)
+            {
+                open.extend(app.dependencies.iter().flatten());
+            }
+        }
+        found
+    }
 }
 
 /// Whether `id` is usable as an app id.
@@ -369,6 +405,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_runtime_without_an_executable_is_installed_when_its_folder_is_there() {
+        let root = tempfile::tempdir().expect("root");
+        let mut manifest = app_manifest(serde_json::json!({}));
+        manifest["apps"]["a"]
+            .as_object_mut()
+            .expect("entry")
+            .remove("executable");
+        let manifests: AppManifests = serde_json::from_value(manifest).expect("executable is optional");
+        let runtime = &manifests.apps["a"];
+
+        assert!(!runtime.is_installed_any_arch(root.path()));
+        fs::create_dir_all(root.path().join("Apps/x64/A")).expect("folder");
+        assert!(runtime.is_installed_for_arch(root.path(), CpuArch::X64));
+        assert_eq!(runtime.executable_for_arch(root.path(), CpuArch::X64), None);
+    }
+
     /// An app id is written into a batch script; one carrying cmd.exe syntax would run commands.
     #[test]
     fn app_ids_that_would_inject_into_a_launcher_are_rejected() {
@@ -424,7 +477,7 @@ mod tests {
         assert_eq!(demo.name, "Demo Application");
         assert_eq!(demo.target_dir.as_str(), "DemoApp");
         let exe = demo.executable_for_arch(Path::new("C:\\Root"), crate::core::arch::CpuArch::X64);
-        assert_eq!(exe, PathBuf::from("C:\\Root\\Apps\\x64\\DemoApp\\demo.exe"));
+        assert_eq!(exe, Some(PathBuf::from("C:\\Root\\Apps\\x64\\DemoApp\\demo.exe")));
 
         // Round-trip test
         let serialized = serde_json::to_string_pretty(&parsed).expect("Should serialize back to JSON");

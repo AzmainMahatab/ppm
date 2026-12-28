@@ -6,6 +6,7 @@ use std::path::Path;
 
 use crate::core::arch::CpuArch;
 use crate::core::config::AppManifests;
+use crate::core::profiles::Profiles;
 use crate::package::http::{HttpClients, TrustRoots};
 use httpmock::MockServer;
 use httpmock::server::DEFAULT_CA_CERTIFICATE;
@@ -154,14 +155,16 @@ fn install_fetches_the_latest_release_over_https_and_swaps_it_in() {
     std::fs::create_dir_all(&app_dir).expect("previous install dir");
     std::fs::write(app_dir.join("from-1.3.0.dll"), b"previous release").expect("previous install file");
 
-    let plan = install_plan(&manifests.clone().into(), APP_ID, &[arch]).expect("plan");
+    crate::engine::init::init_environment(root.path()).expect("a root");
+    let list = manifests.into();
     let notebook = Notebook::default();
     let install = || {
-        run_install_cycle(
+        super::install(
             &trusting_the_test_server(),
             root.path(),
-            &manifests,
-            &plan,
+            &list,
+            APP_ID,
+            &[arch],
             ReinstallPolicy::SkipWhenCurrent,
             &notebook,
         )
@@ -192,6 +195,8 @@ fn install_fetches_the_latest_release_over_https_and_swaps_it_in() {
         launcher.contains("\"%PPM_EXE%\" run sample %*\r\nexit /b %ERRORLEVEL%"),
         "{launcher}"
     );
+    let profiles = Profiles::read(root.path()).expect("profiles");
+    assert_eq!(profiles.default_profile().1.apps, [APP_ID]);
     // The downloaded archive does not outlive the install.
     assert_eq!(
         entries(&root.path().join(".ppm").join("cache")),

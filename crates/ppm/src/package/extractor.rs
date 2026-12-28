@@ -513,7 +513,7 @@ const INNER_PAYLOAD_DIR: &str = ".inner";
 pub fn extract_package(
     archive_path: &Path,
     package_config: &PackageConfig,
-    executable: &RelativePath,
+    executable: Option<&RelativePath>,
     arch: CpuArch,
     dest_dir: &Path,
 ) -> Result<()> {
@@ -551,6 +551,8 @@ pub fn extract_package(
         PackageKind::Binary => {
             // Why the declared name: the download is cached under a name carrying its version, so
             // keeping that name would never match the executable the manifest declares.
+            let executable =
+                executable.context("A package of the type 'binary' needs an 'executable' in its entry")?;
             let dest_file = stage_dir.join(executable);
             if let Some(parent) = dest_file.parent() {
                 fs::create_dir_all(parent)
@@ -583,7 +585,12 @@ pub fn extract_package(
         None => find_payload_root(&payload),
     };
 
-    if !source_root.join(executable).is_file() {
+    if top_level_names(&source_root)?.is_empty() {
+        bail!("The payload of '{}' is empty", archive_path.display());
+    }
+    if let Some(executable) = executable
+        && !source_root.join(executable).is_file()
+    {
         bail!(
             "The payload of '{}' does not contain the declared executable '{executable}'; its top level holds: {}",
             archive_path.display(),

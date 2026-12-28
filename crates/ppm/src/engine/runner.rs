@@ -1,12 +1,18 @@
 use crate::core::app_list::AppList;
 use crate::core::arch::CpuArch;
 use crate::core::config::AppManifests;
+use crate::core::layout::PortableLayout;
+use crate::core::profiles::{Profile, ProfileId, Profiles};
 use crate::engine::launcher::LaunchStyle;
+use crate::engine::profiles;
 use crate::engine::rights::{self, ConsoleWindow, OrdinaryUser, RUN_WITHOUT_ASKING};
 use crate::package::pe_info::is_console_executable;
 use anyhow::{Context, Result, bail};
-use portable_profile::{HOST_FOLDER_VARIABLES, PortableProfile};
-use std::collections::{HashMap, HashSet};
+use portable_profile::{
+    HOST_FOLDER_VARIABLES, PROFILE_DIR_VARIABLE, PROFILE_VARIABLE, PortableProfile, ProfileFolder,
+    ROOT_VARIABLE,
+};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
@@ -93,6 +99,9 @@ pub fn start_app(
     style: LaunchStyle,
 ) -> Result<StartedApp> {
     let host_arch = CpuArch::current();
+    profiles::prepare(root)?;
+    let active = ActiveProfile::read(root)?;
+    let manifests = AppList::read(root)?.manifests;
 
     // 1. Resolve executable and target directory
     let resolved = if is_direct_executable_path(app_name_or_path) {
@@ -100,103 +109,76 @@ pub fn start_app(
         let exe = resolve_executable_path(root, raw_path);
         let dir = exe.parent().unwrap_or(root).to_path_buf();
         ResolvedApp {
-            manifests: None,
             exe_path: exe,
             app_dir: dir,
-            env: None,
-            default_args: None,
+            env: BTreeMap::new(),
+            default_args: Vec::new(),
             administrator: false,
             arch: host_arch,
         }
     } else {
-        resolve_managed_app(root, app_name_or_path, host_arch)?
+        resolve_managed_app(root, &manifests, &active, app_name_or_path, host_arch)?
     };
 
     let ResolvedApp {
-        manifests,
         exe_path,
         app_dir,
-        env: extra_env,
+        env: app_env,
         default_args,
         administrator,
         arch: run_arch,
     } = resolved;
 
     if !exe_path.exists() {
-        bail!(
-            "Target binary does not exist at '{}' for architecture [{}]. Run 'ppm install {}' first.",
-            exe_path.display(),
-            run_arch.as_str(),
-            app_name_or_path
-        );
+        bail!("There is no program at '{}'", exe_path.display());
     }
 
     let elevated = rights::runs_as_administrator().context("Failed to read this program's own rights")?;
     if administrator && !elevated {
         return start_through_administrator(root, app_name_or_path, user_args, exe_path);
     }
+
+    // 2. Set up the portable user profile
+    let home = active.folder.home();
+    let system = active.folder.system();
+    for folder in PortableProfile::new(&home).folders().iter().chain([&system]) {
+        fs::create_dir_all(folder)
+            .with_context(|| format!("Failed to create profile folder '{}'", folder.display()))?;
+    }
     let ordinary_user = match elevated && !administrator {
         true => {
             let user = OrdinaryUser::from_own_rights().context("Failed to give up administrator rights")?;
-            user.verify_can_write(root)?;
+            user.verify_can_write(&system, root)?;
             Some(user)
         }
         false => None,
     };
 
-    // 2. Set up the portable user profile
-    let home_dir = root.join("Home");
-    let profile = PortableProfile::new(&home_dir);
-    for folder in profile.folders() {
-        fs::create_dir_all(&folder)
-            .with_context(|| format!("Failed to create profile folder '{}'", folder.display()))?;
-    }
-
-    // Env precedence (highest wins):
-    //   1. Portable core vars (the profile's, PPM_ROOT, PPM_APP_NAME) - these *are* the
-    //      isolation boundary; a manifest redefinition would silently break isolation,
-    //      so they shield against all config.
-    //   2. The launching app's `env` - specific beats general.
-    //   3. `global_env` from every manifest entry - injected on any launch so an engine
-    //      entry (e.g. webview2) can provision its SDK vars from its own block.
-    // Order below is lowest to highest; `dedup_env_last_wins` makes later entries win
-    // key conflicts case-insensitively, which also removes duplicate env-block keys.
-    let mut overrides: Vec<(String, String)> = Vec::new();
+    let templates = Templates::new(root, &active.folder, run_arch);
+    let mut overrides = Vec::new();
     if !administrator {
         let (name, value) = RUN_WITHOUT_ASKING;
         overrides.push((name.to_string(), value.to_string()));
     }
-
-    let expand = expand_templates(root, &home_dir, run_arch);
-    overrides.extend(collect_global_env(manifests.as_deref(), &expand));
-
-    if let Some(extra) = extra_env {
-        for (key, value) in extra {
-            overrides.push((key, expand(&value)));
-        }
-    }
-
-    overrides.extend(profile.variables().map(|(name, value)| (name.to_string(), value)));
-    overrides.extend([
-        ("PPM_ROOT".to_string(), root.to_string_lossy().into_owned()),
-        // Intention: Identify the isolated app to the redirector so the child's process
-        // identity (AUMID) is derived dynamically - see redirector shell::init_hooks.
-        ("PPM_APP_NAME".to_string(), app_name_or_path.to_string()),
-    ]);
-
-    let overrides = dedup_env_last_wins(overrides);
-    let child_environment = build_child_environment(&overrides);
+    overrides.extend(launch_environment(
+        root,
+        &manifests,
+        &active,
+        &app_env,
+        app_name_or_path,
+        &templates,
+    ));
+    let child_environment = build_child_environment(&dedup_env_last_wins(overrides));
 
     // 3. Prepare arguments
     let mut final_args: Vec<String> = default_args
         .iter()
-        .flatten()
-        .map(|argument| expand(argument))
+        .map(|argument| templates.expand(argument))
         .collect();
     final_args.extend(user_args.to_vec());
 
     // 4. Launch with the engine for the application's machine injected
-    let engine_lib_dir = crate::core::layout::PortableLayout::new(root).engine_lib_dir();
+    let engine_lib_dir = PortableLayout::new(root).engine_lib_dir();
     launch_injected(
         &exe_path,
         &app_dir,
@@ -207,6 +189,75 @@ pub fn start_app(
         ordinary_user.as_ref(),
     )
     .with_context(|| format!("Refusing to launch '{app_name_or_path}' without isolation"))
+}
+
+/// The profile an application is started in.
+struct ActiveProfile {
+    id: ProfileId,
+    profile: Profile,
+    folder: ProfileFolder,
+}
+
+impl ActiveProfile {
+    fn read(root: &Path) -> Result<Self> {
+        let profiles = Profiles::read(root)?;
+        let (id, profile) = profiles.default_profile();
+        Ok(Self {
+            id: id.clone(),
+            profile: profile.clone(),
+            folder: PortableLayout::new(root).profile(id.as_str()),
+        })
+    }
+}
+
+/// The variables an application is given. Where a name occurs twice, the later one counts.
+///
+/// Highest precedence wins:
+///   1. Portable core variables: the user profile's, the root's, the profile's and the
+///      application's name. They *are* the isolation boundary, and one redefined by a
+///      configuration file would silently break it.
+///   2. The profile's `env`: the user's choice for this profile.
+///   3. The application's `env`.
+///   4. `global_env` of what the profile uses, so that an engine entry (e.g. webview2) provides
+///      its variables from its own block.
+fn launch_environment(
+    root: &Path,
+    manifests: &AppManifests,
+    active: &ActiveProfile,
+    app_env: &BTreeMap<String, String>,
+    app_name: &str,
+    templates: &Templates,
+) -> Vec<(String, String)> {
+    let expanded = |env: &BTreeMap<String, String>| {
+        env.iter()
+            .map(|(key, value)| (key.clone(), templates.expand(value)))
+            .collect::<Vec<_>>()
+    };
+    let used = manifests.with_dependencies(&active.profile.apps);
+    let global = manifests
+        .apps
+        .iter()
+        .filter(|(id, _)| used.contains(id.as_str()))
+        .filter_map(|(_, app)| app.global_env.as_ref());
+
+    // Lowest to highest: the last occurrence of a name counts.
+    let mut variables: Vec<(String, String)> = global.flat_map(expanded).collect();
+    variables.extend(expanded(app_env));
+    variables.extend(expanded(&active.profile.env));
+    let home = active.folder.home();
+    let core = PortableProfile::new(&home).variables().into_iter().chain([
+        (ROOT_VARIABLE, root.to_string_lossy().into_owned()),
+        (PROFILE_VARIABLE, active.id.to_string()),
+        (
+            PROFILE_DIR_VARIABLE,
+            active.folder.path().to_string_lossy().into_owned(),
+        ),
+        // Intention: Identify the isolated app to the redirector so the child's process
+        // identity (AUMID) is derived dynamically - see redirector shell::init_hooks.
+        ("PPM_APP_NAME", app_name.to_string()),
+    ]);
+    variables.extend(core.map(|(name, value)| (name.to_string(), value)));
+    variables
 }
 
 /// Hands the start over to a `ppm` that runs as administrator.
@@ -237,13 +288,10 @@ fn start_through_administrator(
 }
 
 struct ResolvedApp {
-    /// The full manifest the app resolved from; `None` for direct exe paths, which carry
-    /// no manifest and therefore contribute no `global_env`. Boxed: read once per launch.
-    manifests: Option<Box<AppManifests>>,
     exe_path: std::path::PathBuf,
     app_dir: std::path::PathBuf,
-    env: Option<std::collections::BTreeMap<String, String>>,
-    default_args: Option<Vec<String>>,
+    env: BTreeMap<String, String>,
+    default_args: Vec<String>,
     administrator: bool,
     arch: CpuArch,
 }
@@ -260,42 +308,36 @@ fn resolve_executable_path(root: &Path, raw_path: &Path) -> std::path::PathBuf {
     }
 }
 
-/// Produces the expander for the templates manifest values may use: `{root}`, `{home}`, `{arch}`.
-fn expand_templates<'a>(root: &Path, home_dir: &Path, arch: CpuArch) -> impl Fn(&str) -> String + 'a {
-    let root_s = root.to_string_lossy().into_owned();
-    let home_s = home_dir.to_string_lossy().into_owned();
-    let arch_s = arch.as_str().to_owned();
-    move |value: &str| {
-        value
-            .replace("{root}", &root_s)
-            .replace("{home}", &home_s)
-            .replace("{arch}", &arch_s)
+/// The templates a configured value may use, with what they stand for.
+struct Templates([(&'static str, String); 4]);
+
+impl Templates {
+    fn new(root: &Path, profile: &ProfileFolder, arch: CpuArch) -> Self {
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        Self([
+            ("{root}", text(root)),
+            ("{profile}", text(profile.path())),
+            ("{home}", text(&profile.home())),
+            ("{arch}", arch.as_str().to_string()),
+        ])
+    }
+
+    fn expand(&self, value: &str) -> String {
+        self.0
+            .iter()
+            .fold(value.to_string(), |text, (template, replacement)| {
+                text.replace(template, replacement)
+            })
     }
 }
 
-/// Gathers `global_env` from every manifest entry. Returns pairs in manifest order;
-/// later entries win key conflicts case-insensitively (deduplicated downstream).
-fn collect_global_env(
-    manifests: Option<&AppManifests>,
-    expand: &impl Fn(&str) -> String,
-) -> Vec<(String, String)> {
-    let Some(manifests) = manifests else {
-        return Vec::new();
-    };
-    manifests
-        .apps
-        .values()
-        .filter_map(|def| def.global_env.as_ref())
-        .flat_map(|global| {
-            global
-                .iter()
-                .map(move |(key, value)| (key.clone(), expand(value)))
-        })
-        .collect()
-}
-
-fn resolve_managed_app(root: &Path, app_id: &str, host_arch: CpuArch) -> Result<ResolvedApp> {
-    let manifests = AppList::read(root)?.manifests;
+fn resolve_managed_app(
+    root: &Path,
+    manifests: &AppManifests,
+    active: &ActiveProfile,
+    app_id: &str,
+    host_arch: CpuArch,
+) -> Result<ResolvedApp> {
     let Some(app_def) = manifests.apps.get(app_id) else {
         bail!("No application '{app_id}' in the catalog or apps.json");
     };
@@ -313,24 +355,35 @@ fn resolve_managed_app(root: &Path, app_id: &str, host_arch: CpuArch) -> Result<
         host_arch
     };
 
-    verify_dependencies(&manifests, app_def, root, effective_arch)?;
-
-    let exe = app_def.executable_for_arch(root, effective_arch);
-    let dir = app_def.app_dir_for_arch(root, effective_arch);
-
-    // Detach the app's own fields before moving `manifests` into the box: `app_def`
-    // borrows the manifest, so a move while borrowed would not compile.
-    let app_env = app_def.env.clone();
-    let app_default_args = app_def.default_args.clone();
-    let administrator = app_def.administrator;
+    let Some(exe_path) = app_def.executable_for_arch(root, effective_arch) else {
+        bail!(
+            "'{}' cannot be started: it only comes along with the applications that need it",
+            app_def.name
+        );
+    };
+    if !exe_path.exists() {
+        bail!(
+            "Target binary does not exist at '{}' for architecture [{}]. Run 'ppm install {app_id}' first.",
+            exe_path.display(),
+            effective_arch.as_str()
+        );
+    }
+    if !active.profile.apps.iter().any(|enabled| enabled == app_id) {
+        bail!(
+            "'{}' is not in the profile '{}'. Run 'ppm install {app_id}', or add \"{app_id}\" to the \
+             profile's \"apps\" in .ppm/profiles.json",
+            app_def.name,
+            active.id
+        );
+    }
+    verify_dependencies(manifests, app_def, root, effective_arch)?;
 
     Ok(ResolvedApp {
-        manifests: Some(Box::new(manifests)),
-        exe_path: exe,
-        app_dir: dir,
-        env: app_env,
-        default_args: app_default_args,
-        administrator,
+        exe_path,
+        app_dir: app_def.app_dir_for_arch(root, effective_arch),
+        env: app_def.env.clone().unwrap_or_default(),
+        default_args: app_def.default_args.clone().unwrap_or_default(),
+        administrator: app_def.administrator,
         arch: effective_arch,
     })
 }
@@ -549,123 +602,86 @@ fn quote_win32_arg(arg: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::config::{
-        AppDefinition, GitHubReleaseCheck, PackageConfig, PackageKind, VersionCheckConfig,
-    };
-    use crate::core::relpath::RelativePath;
+    use serde_json::json;
 
+    /// SPEC 3.4, with one variable set at every level and one at each pair of neighbours.
     #[test]
-    fn collect_global_env_gathers_all_entries_and_expands_templates() {
-        let manifests = AppManifests {
-            schema: None,
-            apps: [
-                (
-                    "webview2".to_string(),
-                    AppDefinition {
-                        name: "WebView2".to_string(),
-                        description: None,
-                        homepage: None,
-                        requires_ppm: None,
-                        target_dir: RelativePath::try_from("WebView2".to_string())
-                            .expect("invariant: literal is relative"),
-                        executable: RelativePath::try_from("msedgewebview2.exe".to_string())
-                            .expect("invariant: literal is relative"),
-                        supported_arch: None,
-                        default_args: None,
-                        administrator: false,
-                        dependencies: None,
-                        env: None,
-                        global_env: Some(std::collections::BTreeMap::from([(
-                            "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER".to_string(),
-                            "{root}/Apps/{arch}/WebView2".to_string(),
-                        )])),
-                        version_check: VersionCheckConfig::GitHubRelease(GitHubReleaseCheck {
-                            repo: "a/b".to_string(),
-                            asset_pattern: None,
-                        }),
-                        package: PackageConfig {
-                            kind: PackageKind::Zip,
-                            extract_subpath: None,
-                            inner_archive: None,
-                        },
-                        post_install: None,
-                    },
-                ),
-                (
-                    "plain-app".to_string(),
-                    AppDefinition {
-                        name: "Plain".to_string(),
-                        description: None,
-                        homepage: None,
-                        requires_ppm: None,
-                        target_dir: RelativePath::try_from("Plain".to_string())
-                            .expect("invariant: literal is relative"),
-                        executable: RelativePath::try_from("plain.exe".to_string())
-                            .expect("invariant: literal is relative"),
-                        supported_arch: None,
-                        default_args: None,
-                        administrator: false,
-                        dependencies: None,
-                        env: None,
-                        global_env: None,
-                        version_check: VersionCheckConfig::GitHubRelease(GitHubReleaseCheck {
-                            repo: "a/b".to_string(),
-                            asset_pattern: None,
-                        }),
-                        package: PackageConfig {
-                            kind: PackageKind::Zip,
-                            extract_subpath: None,
-                            inner_archive: None,
-                        },
-                        post_install: None,
-                    },
-                ),
-            ]
-            .into_iter()
-            .collect(),
+    fn variables_follow_the_documented_precedence() {
+        let entry = |extra: serde_json::Value| {
+            let mut entry = json!({
+                "name": "N", "target_dir": "D",
+                "version_check": {"type": "github_release", "repo": "o/r"}, "package": {"type": "zip"}
+            });
+            entry
+                .as_object_mut()
+                .expect("object")
+                .extend(extra.as_object().expect("object").clone());
+            entry
         };
+        let manifests: AppManifests = serde_json::from_value(json!({"apps": {
+            "app": entry(json!({"executable": "app.exe", "dependencies": ["framework"]})),
+            "framework": entry(json!({"dependencies": ["engine"]})),
+            "engine": entry(json!({"global_env": {
+                "ENGINE": "{root}/Apps/{arch}/Engine", "GLOBAL_OR_APP": "global", "userprofile": "global"
+            }})),
+            // No application of the profile needs it.
+            "unused": entry(json!({"global_env": {"UNUSED": "1"}}))
+        }}))
+        .expect("apps");
+        let profile: Profile = serde_json::from_value(json!({
+            "apps": ["app"],
+            "env": {"APP_OR_PROFILE": "{profile}/x", "PPM_PROFILE_DIR": "profile", "NOTES": "{home}/Notes"}
+        }))
+        .expect("profile");
+        let folder = ProfileFolder::new(r"E:\P\Profiles\work".into());
+        let templates = Templates::new(Path::new(r"E:\P"), &folder, CpuArch::X64);
+        let active = ActiveProfile {
+            id: "work".to_string().try_into().expect("id"),
+            profile,
+            folder,
+        };
+        let app_env = [
+            ("GLOBAL_OR_APP", "app"),
+            ("APP_OR_PROFILE", "app"),
+            // The published WebView2 entry names a folder all profiles would share.
+            ("WEBVIEW2_USER_DATA_FOLDER", "{root}/Home/AppData/WebViewData"),
+        ]
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .into();
 
-        let expand = |v: &str| v.replace("{root}", "C:/Portable").replace("{arch}", "x64");
-        let collected = collect_global_env(Some(&manifests), &expand);
+        let variables = dedup_env_last_wins(launch_environment(
+            Path::new(r"E:\P"),
+            &manifests,
+            &active,
+            &app_env,
+            "app",
+            &templates,
+        ));
 
-        // Entries without global_env contribute nothing; webview2's block expands.
-        assert_eq!(
-            collected,
-            vec![(
-                "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER".to_string(),
-                "C:/Portable/Apps/x64/WebView2".to_string()
-            )]
-        );
-    }
-
-    #[test]
-    fn last_wins_dedup_shields_core_vars_and_prefers_app_env() {
-        let entries = vec![
+        let value = |name: &str| {
+            let mut found = variables.iter().filter(|(key, _)| key.eq_ignore_ascii_case(name));
+            let value = found.next().map(|(_, value)| value.as_str());
+            assert!(found.next().is_none(), "{name} is set twice");
+            value
+        };
+        for (name, expected) in [
+            ("ENGINE", Some(r"E:\P/Apps/x64/Engine")),
+            ("GLOBAL_OR_APP", Some("app")),
+            ("APP_OR_PROFILE", Some(r"E:\P\Profiles\work/x")),
+            ("NOTES", Some(r"E:\P\Profiles\work\Home/Notes")),
+            ("USERPROFILE", Some(r"E:\P\Profiles\work\Home")),
+            ("PPM_ROOT", Some(r"E:\P")),
+            ("PPM_PROFILE", Some("work")),
+            ("PPM_PROFILE_DIR", Some(r"E:\P\Profiles\work")),
+            ("PPM_APP_NAME", Some("app")),
             (
-                "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER".to_string(),
-                "global".to_string(),
+                "WEBVIEW2_USER_DATA_FOLDER",
+                Some(r"E:\P\Profiles\work\Home\AppData\WebViewData"),
             ),
-            ("userprofile".to_string(), "C:/Evil".to_string()),
-            ("CUSTOM".to_string(), "global-value".to_string()),
-            ("custom".to_string(), "app-value".to_string()),
-        ];
-
-        let deduped = dedup_env_last_wins(entries);
-
-        let get = |k: &str| {
-            deduped
-                .iter()
-                .find(|(key, _)| key.eq_ignore_ascii_case(k))
-                .map(|(_, v)| v.clone())
-                .expect("key must survive dedup")
-        };
-
-        // Core vars shield (last entry wins over earlier redefinitions) ...
-        assert_eq!(get("USERPROFILE"), "C:/Evil");
-        // ... and the launching app's env beats global_env for the same key.
-        assert_eq!(get("CUSTOM"), "app-value");
-        // One entry per case-insensitive key survives.
-        assert_eq!(deduped.len(), 3);
+            ("UNUSED", None),
+        ] {
+            assert_eq!(value(name), expected, "{name}");
+        }
     }
 
     #[test]

@@ -29,7 +29,7 @@
           "type": "boolean"
         },
         "default_args": {
-          "description": "Arguments passed before the user's own. The `{root}`, `{home}` and `{arch}` templates\nexpand as they do in `env`.",
+          "description": "Arguments passed before the user's own. The `{root}`, `{profile}`, `{home}` and `{arch}`\ntemplates expand as they do in `env`.",
           "type": [
             "array",
             "null"
@@ -63,10 +63,14 @@
           }
         },
         "executable": {
-          "type": "string"
+          "description": "The program that is started, inside `target_dir`. A runtime that only other applications\nuse has none: it cannot be started and comes along with what depends on it.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "global_env": {
-          "description": "Environment injected when *any* app launches, not just this one. Entries carrying\nshared runtimes (engines/SDKs) own their variables here, so one block can provision\nthe whole portable environment without per-app opt-in lists.",
+          "description": "Environment for every application of a profile that uses this entry, itself or through a\ndependency. Shared runtimes (engines/SDKs) own their variables here, so one block\nprovisions the whole profile without per-app opt-in lists.",
           "type": [
             "object",
             "null"
@@ -128,7 +132,6 @@
       "required": [
         "name",
         "target_dir",
-        "executable",
         "version_check",
         "package"
       ]

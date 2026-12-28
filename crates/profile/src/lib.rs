@@ -1,4 +1,4 @@
-//! The user profile an application sees: its folders under `<root>/Home`, and every standard
+//! The user profile an application sees: its folders under `Profiles/<id>/Home`, and every
 //! variable that names one of them.
 //!
 //! # Why its own crate
@@ -6,6 +6,37 @@
 //! the environments Windows builds from the host user's profile.
 
 use std::path::{Component, Path, PathBuf};
+
+/// Names the portable root.
+pub const ROOT_VARIABLE: &str = "PPM_ROOT";
+/// Holds the id of the profile an application runs in.
+pub const PROFILE_VARIABLE: &str = "PPM_PROFILE";
+/// Names the folder of that profile. The engine keeps everything it saves there.
+pub const PROFILE_DIR_VARIABLE: &str = "PPM_PROFILE_DIR";
+
+/// `Profiles/<id>`: everything one profile's applications save.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileFolder(PathBuf);
+
+impl ProfileFolder {
+    pub fn new(path: PathBuf) -> Self {
+        Self(path)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+
+    /// The applications' user profile.
+    pub fn home(&self) -> PathBuf {
+        self.0.join("Home")
+    }
+
+    /// The registry, credentials and keys kept off the host.
+    pub fn system(&self) -> PathBuf {
+        self.0.join("system")
+    }
+}
 
 /// Variables, in upper case, that name the host user's own folders and have no portable
 /// counterpart.
@@ -20,6 +51,7 @@ pub struct PortableProfile<'a> {
     local_appdata: PathBuf,
     roaming_appdata: PathBuf,
     temp: PathBuf,
+    webview_data: PathBuf,
 }
 
 impl<'a> PortableProfile<'a> {
@@ -29,6 +61,7 @@ impl<'a> PortableProfile<'a> {
             home,
             roaming_appdata: home.join("AppData").join("Roaming"),
             temp: local_appdata.join("Temp"),
+            webview_data: home.join("AppData").join("WebViewData"),
             local_appdata,
         }
     }
@@ -42,14 +75,17 @@ impl<'a> PortableProfile<'a> {
         [
             self.temp.clone(),
             self.roaming_appdata.clone(),
-            self.home.join("AppData").join("WebViewData"),
+            self.webview_data.clone(),
             self.home.join("Documents"),
             self.roaming_appdata
                 .join(r"Microsoft\Windows\Start Menu\Programs\Startup"),
         ]
     }
 
-    pub fn variables(&self) -> [(&'static str, String); 8] {
+    /// # Why the WebView2 folder is one of them
+    /// It holds the sign-ins of every application that shows web pages through WebView2, and
+    /// would otherwise lie beside the program, where all profiles share it.
+    pub fn variables(&self) -> [(&'static str, String); 9] {
         let (drive, path) = self.split_at_drive();
         [
             ("USERPROFILE", to_value(self.home)),
@@ -60,6 +96,7 @@ impl<'a> PortableProfile<'a> {
             ("APPDATA", to_value(&self.roaming_appdata)),
             ("TEMP", to_value(&self.temp)),
             ("TMP", to_value(&self.temp)),
+            ("WEBVIEW2_USER_DATA_FOLDER", to_value(&self.webview_data)),
         ]
     }
 

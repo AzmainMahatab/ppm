@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Profiles",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "default": {
+      "description": "The profile applications are started and installed in. `default` when absent.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "profiles": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Profile"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "profiles"
+  ],
+  "$defs": {
+    "Badge": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ColorBadge"
+        },
+        {
+          "$ref": "#/$defs/IconBadge"
+        }
+      ]
+    },
+    "BadgeColor": {
+      "description": "A colour as `#rrggbb`.",
+      "type": "string"
+    },
+    "BadgeLabel": {
+      "description": "The one or two characters a badge has room for.",
+      "type": "string"
+    },
+    "ColorBadge": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/BadgeColor"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BadgeLabel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "color"
+      ]
+    },
+    "IconBadge": {
+      "type": "object",
+      "properties": {
+        "icon": {
+          "description": "An `.ico` or `.png` file, relative to the portable root.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "icon"
+      ]
+    },
+    "Profile": {
+      "type": "object",
+      "properties": {
+        "apps": {
+          "description": "The applications the profile uses, by id. What they depend on comes along by itself.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "badge": {
+          "description": "The mark on the taskbar buttons of the profile's applications. The portable badge when\nabsent.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Badge"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "env": {
+          "description": "Variables for every application of the profile. They count before an application's own\n`env`. The templates `{root}`, `{profile}` (the profile's folder), `{home}` and `{arch}`\nexpand.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "description": "The name shown for the profile. Its id when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "apps"
+      ]
+    }
+  }
+}

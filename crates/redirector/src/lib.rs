@@ -71,7 +71,9 @@ pub unsafe extern "system" fn DllMain(
             let corrected = unsafe { injection::correct_managed_machine() };
 
             HMODULE_SELF.store(h_inst_dll as isize, Ordering::SeqCst);
-            paths::init_paths();
+            if !paths::resolve_paths() {
+                return FALSE;
+            }
             paths::init_logger();
 
             tracing::info!("redirector.dll attached to process (PID: {})", std::process::id());

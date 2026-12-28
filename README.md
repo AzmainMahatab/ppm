@@ -25,7 +25,9 @@ does not protect the host from untrusted software.
   Portable Mode overlay badge), and no start by Windows itself.
 * **Multi-Architecture Package Management** — x64/arm64 binary organization, host-architecture
   routing, dependency-DAG resolution, PE-header version detection, and zip/7z/CAB/MSI installs.
-* **Deterministic Portable Layout** — fully self-contained `.ppm/` + `Apps/` + `Home/` structure.
+* **Profiles** — work and personal, for example, in one folder: the same installed applications, each
+  profile with its own settings, sign-ins and files.
+* **Deterministic Portable Layout** — fully self-contained `.ppm/` + `Apps/` + `Profiles/` structure.
 * **Verified Isolation** — a live Win32 probe exercises every boundary under full injection
   as part of the standard test suite.
 
@@ -45,11 +47,8 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
 ├── .ppm/                               # Engine runtime data
 │   ├── catalog.json                    # The application catalog as last downloaded
 │   ├── apps.json                       # Your own applications
-│   ├── apps.schema.json                # Generated JSON Schema
-│   │
-│   ├── system/                         # Portable overlays
-│   │   ├── registry.jsonl              # Copy-on-Write registry overlay (append-only journal)
-│   │   └── credentials.json            # Portable credential store (plaintext at rest)
+│   ├── profiles.json                   # The profiles and the applications each one uses
+│   ├── *.schema.json                   # Generated JSON Schemas of the two
 │   │
 │   ├── lib/                            # Engine builds, one folder per 64-bit machine
 │   │   ├── x64/                        # redirector64.dll (x64) + redirector32.dll (x86)
@@ -72,13 +71,18 @@ The complete capability matrix lives in [FEATURES.md](FEATURES.md).
 │       ├── Antigravity/
 │       └── WebView2/
 │
-└── Home/                               # User Profile
-    ├── AppData/
-    │   ├── Local/                      # %LOCALAPPDATA%
-    │   ├── Roaming/                    # %APPDATA%
-    │   └── WebViewData/                # %WEBVIEW2_USER_DATA_FOLDER%
-    ├── Documents/
-    └── ...
+└── Profiles/                           # What the applications save, one folder per profile
+    └── default/
+        ├── Home/                       # User Profile
+        │   ├── AppData/
+        │   │   ├── Local/              # %LOCALAPPDATA%
+        │   │   ├── Roaming/            # %APPDATA%
+        │   │   └── WebViewData/        # %WEBVIEW2_USER_DATA_FOLDER%
+        │   ├── Documents/
+        │   └── ...
+        └── system/                     # Portable overlays
+            ├── registry.jsonl          # Copy-on-Write registry overlay (append-only journal)
+            └── credentials.json        # Portable credential store (plaintext at rest)
 ```
 
 ---
@@ -148,18 +152,42 @@ gh attestation verify ppm-v0.1.0-windows-x64.zip --repo AzmainMahatab/ppm
 
 | Command | Description |
 | :--- | :--- |
-| `ppm.exe init` | Idempotent: redeploys the engine DLL, regenerates the schema and downloads the catalog; never overwrites your `apps.json`. Scaffolds `.ppm/system/`, `.ppm/lib/`, `.ppm/cache/`, `.ppm/logs/`, `Apps/x64/`, `Apps/arm64/`, `Home/`. |
+| `ppm.exe init` | Idempotent: redeploys the engine DLL, regenerates the schemas and downloads the catalog; never overwrites your `apps.json` or `profiles.json`. Scaffolds `.ppm/lib/`, `.ppm/cache/`, `.ppm/logs/`, `Apps/x64/`, `Apps/arm64/` and the default profile's folder. |
 | `ppm.exe check [--arch <x64\|arm64\|all>]` | Downloads the current catalog, then queries remote release endpoints for the latest versions. |
-| `ppm.exe install <app\|all> [--arch <x64\|arm64\|all>] [--force]` | Downloads and installs applications, resolving dependency DAGs. An application already at the latest release is left alone; `--force` reinstalls it regardless. |
+| `ppm.exe install <app\|all> [--arch <x64\|arm64\|all>] [--force]` | Downloads and installs applications, resolving dependency DAGs. An application already at the latest release is left alone; `--force` reinstalls it regardless. What you asked for is added to the default profile. |
 | `ppm.exe update <app\|--all> [--arch <x64\|arm64\|all>]` | Upgrades already-installed applications to the latest upstream release - one named app, or every installed app with `--all`. Never installs anything new; a named app that is not installed is an error pointing at `install`. |
-| `ppm.exe run <app> [args...]` | Auto-detects host architecture and launches the app with its state kept in this folder. It runs without administrator rights, even where it demands them; `"administrator": true` in its entry makes Windows ask for them. |
+| `ppm.exe run <app> [args...]` | Auto-detects host architecture and launches the app in the default profile, with its state kept there. It runs without administrator rights, even where it demands them; `"administrator": true` in its entry makes Windows ask for them. |
 | `ppm.exe list [--arch <x64\|arm64\|all>]` | Lists all configured apps and dynamic presence status across architectures. |
-| `ppm.exe uninstall <app> [--arch <x64\|arm64\|all>]` | Removes an installed application (all architectures by default), refusing while an installed application depends on it; removes its launcher once no copy remains. |
+| `ppm.exe uninstall <app> [--arch <x64\|arm64\|all>]` | Removes an installed application (all architectures by default), refusing while an installed application depends on it; once no copy remains, removes its launcher and takes it out of every profile. What it saved stays. |
 | `ppm.exe clean` | Empties `.ppm/cache` and removes the staging/retired folders an interrupted install leaves beside an application. |
 | `ppm.exe link [app\|all]` | Generates 1-click `.bat` root launchers for installed apps - console apps run attached and return their exit code, GUI apps start detached - and removes ppm-generated launchers of apps no longer installed. |
-| `ppm.exe schema` | Regenerates JSON Schema (`apps.schema.json`) via `schemars`. |
+| `ppm.exe schema` | Regenerates the JSON Schemas (`apps.schema.json`, `profiles.schema.json`) via `schemars`. |
 | `ppm.exe -v <command>` / `ppm.exe -q <command>` | Show debug messages / only warnings and errors on the console (given before the command). |
-| `ppm.exe validate` | Validates `apps.json` together with the catalog: strict field parsing, install-relative paths, defined and acyclic dependencies. |
+| `ppm.exe validate` | Validates `apps.json` together with the catalog: strict field parsing, install-relative paths, defined and acyclic dependencies. Then `profiles.json`: the default profile exists, and every application in a profile is known and can be started. |
+
+---
+
+## Profiles
+
+Applications are installed once, and `.ppm/profiles.json` says which profile uses which. Each profile has
+its own settings, sign-ins and files under `Profiles/<id>/`:
+
+```jsonc
+{
+  "$schema": "./profiles.schema.json",
+  "default": "work", // the profile used; "default" when left out
+  "profiles": {
+    "work": {
+      "apps": ["vscode", "firefox"],
+      "env": { "GIT_AUTHOR_EMAIL": "me@company.com" } // {root}, {profile}, {home} and {arch} expand
+    },
+    "personal": { "apps": ["firefox", "obsidian"] }
+  }
+}
+```
+
+A folder from an older `ppm` becomes the profile `default` by itself. Close its applications before the
+first start with the new version. [SPEC.md](SPEC.md#23-profiles) has the details.
 
 ---
 

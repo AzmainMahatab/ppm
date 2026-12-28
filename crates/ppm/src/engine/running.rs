@@ -149,12 +149,15 @@ mod tests {
             std::fs::copy(system.join("PING.EXE"), directory.join("sleeper.exe")).expect("copy ping");
         }
 
-        let mut process =
-            std::process::Command::new(manifests.apps["sleeper-two"].executable_for_arch(root.path(), arch))
-                .args(["-n", "60", "127.0.0.1"])
-                .stdout(std::process::Stdio::null())
-                .spawn()
-                .expect("start the copy");
+        let mut process = std::process::Command::new(
+            manifests.apps["sleeper-two"]
+                .app_dir_for_arch(root.path(), arch)
+                .join("sleeper.exe"),
+        )
+        .args(["-n", "60", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .expect("start the copy");
         let running = running_apps(root.path(), &manifests);
         process.kill().expect("stop the copy");
         process.wait().expect("the copy ends");

@@ -117,10 +117,10 @@ pub(crate) enum Commands {
         arch: ArchTarget,
     },
 
-    /// Generate or update the JSON schema (apps.schema.json)
+    /// Generate or update the JSON schemas (apps.schema.json, profiles.schema.json)
     Schema,
 
-    /// Validate apps.json against the schema
+    /// Validate apps.json and profiles.json
     Validate,
 
     /// Remove an installed application (and its launcher once no copy remains)

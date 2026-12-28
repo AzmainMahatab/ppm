@@ -49,6 +49,7 @@ pub(crate) fn run() -> Result<(), String> {
     spawn_via_create_process_with_token_w(&child_command)?;
     restored_imports::run(&child_command)?;
     child_with_its_own_machine_data()?;
+    child_without_the_engines_variables()?;
 
     // Regression: the engine injected its own build into every child, so a child of the other
     // bitness - a 32-bit helper of a 64-bit application, or the reverse - could not load it and
@@ -66,14 +67,32 @@ pub(crate) fn run() -> Result<(), String> {
 /// The child's shell-paths suite requires `ProgramData` to be where its variable says.
 fn child_with_its_own_machine_data() -> Result<(), String> {
     let failed = |error: std::io::Error| format!("child with its own ProgramData: {error}");
-    let root = env::var("PPM_ROOT").map_err(|error| format!("PPM_ROOT: {error}"))?;
+    let profile = env::var("PPM_PROFILE_DIR").map_err(|error| format!("PPM_PROFILE_DIR: {error}"))?;
     let status = std::process::Command::new(env::current_exe().map_err(failed)?)
         .arg("--child")
-        .env("ProgramData", format!(r"{root}\Home\ProgramData"))
+        .env("ProgramData", format!(r"{profile}\Home\ProgramData"))
         .status()
         .map_err(failed)?;
     if !status.success() {
         return Err(format!("the child with its own ProgramData ended with {status}"));
+    }
+    Ok(())
+}
+
+/// Regression guard for sandboxes that pass on a short list of variables, as Chromium's does: the
+/// child must still be in this profile. Its shell suite looks for the profile's folders.
+fn child_without_the_engines_variables() -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("child without the engine's variables: {error}");
+    let mut child = std::process::Command::new(env::current_exe().map_err(failed)?);
+    child.arg("--child");
+    for name in ["PPM_ROOT", "PPM_PROFILE", "PPM_PROFILE_DIR"] {
+        child.env_remove(name);
+    }
+    let status = child.status().map_err(failed)?;
+    if !status.success() {
+        return Err(format!(
+            "the child without the engine's variables ended with {status}"
+        ));
     }
     Ok(())
 }

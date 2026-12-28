@@ -90,15 +90,15 @@ impl OrdinaryUser {
         self.token.as_raw_handle()
     }
 
-    /// Fails with what to do when this user cannot write to the portable folder.
+    /// Fails with what to do when this user cannot write to `folder`, where the portable root keeps
+    /// the applications' state.
     ///
     /// An application that cannot save its state starts and then loses what the user does in it.
-    pub(crate) fn verify_can_write(&self, root: &Path) -> Result<()> {
-        let folder = root.join(".ppm").join("system");
+    pub(crate) fn verify_can_write(&self, folder: &Path, root: &Path) -> Result<()> {
         // SAFETY: the token is this value's own; the thread gets its rights back below.
         succeeded(unsafe { ImpersonateLoggedOnUser(self.token()) })
             .context("Failed to check the folder's permissions")?;
-        let written = tempfile::tempfile_in(&folder);
+        let written = tempfile::tempfile_in(folder);
         // SAFETY: takes no arguments.
         let restored = succeeded(unsafe { RevertToSelf() });
         // Why a panic: this thread would go on with the wrong rights.

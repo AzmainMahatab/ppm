@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 use crate::core::arch::CpuArch;
 use crate::core::config::AppManifests;
 use crate::core::layout::PortableLayout;
+use crate::engine::profiles;
 use crate::package::extractor::{remove_tree_if_present, swap_paths_for};
 
 /// Removes `app_id`'s installation for each of `archs`, returning the architectures it was
-/// actually removed from.
+/// actually removed from. With the last one it leaves every profile; what it saved there stays.
 ///
 /// # Why dependents block the removal
 /// An installed application that declares `app_id` as a dependency would be left unable to
@@ -52,6 +53,7 @@ pub fn uninstall(
         }
     }
 
+    profiles::prepare(root)?;
     for &arch in &installed {
         let app_dir = app.app_dir_for_arch(root, arch);
         let scratch = swap_paths_for(&app_dir)?;
@@ -64,6 +66,9 @@ pub fn uninstall(
         remove_tree_if_present(&scratch.staging)?;
         remove_tree_if_present(&scratch.retired)?;
         tracing::info!("✓ Removed {} [{arch}]", app.name);
+    }
+    if !app.is_installed_any_arch(root) {
+        profiles::disable(root, app_id)?;
     }
     Ok(installed)
 }
@@ -168,6 +173,10 @@ mod tests {
         let app_dir = root.join("Apps").join(arch).join(dir);
         fs::create_dir_all(&app_dir).unwrap();
         fs::write(app_dir.join(exe), b"MZ").unwrap();
+        fs::create_dir_all(root.join(".ppm")).unwrap();
+        crate::core::profiles::Profiles::with_default(Vec::new())
+            .write(root)
+            .unwrap();
     }
 
     #[test]

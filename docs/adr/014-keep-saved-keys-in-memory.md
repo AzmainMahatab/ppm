@@ -14,7 +14,7 @@ profile. A key that exists only in the application's memory fails there (tried 2
 ## Decision
 
 The engine makes the key without a name, which keeps it in memory, saves a copy in
-`.ppm/system/keys.json` when the application completes it, and imports it again when its name is opened.
+`Profiles/<id>/system/keys.json` when the application completes it, and imports it again when its name is opened.
 
 - A key the portable root does not have is looked up on the host, so certificates the user has on a PC
   keep working. Deleting such a key hides it from the application and leaves it on the host.

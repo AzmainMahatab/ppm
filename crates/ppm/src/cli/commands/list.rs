@@ -67,11 +67,15 @@ pub(crate) fn run(root: &Path, arch: ArchTarget) -> anyhow::Result<()> {
                 .map(|d| d.join(", "))
                 .unwrap_or_else(|| "-".to_string());
 
-            let rel_exe_path = format!(
-                "Apps/{}/{}/{}",
-                target_arch.as_str(),
-                app_def.target_dir,
-                app_def.executable
+            let rel_exe_path = app_def.executable.as_ref().map_or_else(
+                || "-".to_string(),
+                |executable| {
+                    format!(
+                        "Apps/{}/{}/{executable}",
+                        target_arch.as_str(),
+                        app_def.target_dir
+                    )
+                },
             );
 
             table.add_row(vec![

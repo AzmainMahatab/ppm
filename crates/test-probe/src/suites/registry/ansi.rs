@@ -3,7 +3,7 @@
 //!
 //! # How a host escape is detected from inside the isolation
 //! The probe cannot read the real registry, so it reads the overlay journal
-//! (`$PPM_ROOT\.ppm\system\registry.jsonl`), which records every isolated write and mask in
+//! (`$PPM_PROFILE_DIR\system\registry.jsonl`), which records every isolated write and mask in
 //! plain text. A write with no journal record, yet visible through the hooked wide read, lives
 //! in the host registry: unshadowed values fall through to it.
 //!
@@ -39,8 +39,8 @@ pub(super) fn run(probe_root: &str) -> Result<(), String> {
 }
 
 fn journal_path() -> Result<String, String> {
-    let root = std::env::var("PPM_ROOT").map_err(|e| format!("PPM_ROOT is not set: {e}"))?;
-    Ok(format!("{root}\\.ppm\\system\\registry.jsonl"))
+    let profile = std::env::var("PPM_PROFILE_DIR").map_err(|e| format!("PPM_PROFILE_DIR is not set: {e}"))?;
+    Ok(format!("{profile}\\system\\registry.jsonl"))
 }
 
 /// Whether the journal holds an `op` record (`set_value` or `delete_value`) that mentions `tag`.

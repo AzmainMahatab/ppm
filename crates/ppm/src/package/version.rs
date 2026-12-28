@@ -25,12 +25,11 @@ pub struct RemoteRelease {
 /// install put there; after that, for example once the application updated itself, the
 /// executable's own version is.
 pub fn detect_local_version(root: &Path, app_def: &AppDefinition, arch: CpuArch) -> Option<String> {
-    let exe_path = app_def.executable_for_arch(root, arch);
-    if !exe_path.is_file() {
+    if !app_def.is_installed_for_arch(root, arch) {
         return None;
     }
 
-    let own_version = executable_version(&exe_path);
+    let own_version = own_version(root, app_def, arch);
     match ReleaseRecord::read(&app_def.app_dir_for_arch(root, arch)) {
         Ok(Some(record)) if record.executable_version == own_version => Some(record.release),
         Ok(_) => own_version,
@@ -41,8 +40,9 @@ pub fn detect_local_version(root: &Path, app_def: &AppDefinition, arch: CpuArch)
     }
 }
 
-fn executable_version(exe_path: &Path) -> Option<String> {
-    get_pe_product_version(exe_path).or_else(|| get_electron_package_version(exe_path))
+fn own_version(root: &Path, app_def: &AppDefinition, arch: CpuArch) -> Option<String> {
+    let exe_path = app_def.executable_for_arch(root, arch)?;
+    get_pe_product_version(&exe_path).or_else(|| get_electron_package_version(&exe_path))
 }
 
 /// Which release an installation came from, kept in the application's own folder so that it is
@@ -68,7 +68,7 @@ impl ReleaseRecord {
     pub fn write(root: &Path, app_def: &AppDefinition, arch: CpuArch, release: &str) -> Result<()> {
         let record = Self {
             release: release.to_string(),
-            executable_version: executable_version(&app_def.executable_for_arch(root, arch)),
+            executable_version: own_version(root, app_def, arch),
         };
         let path = app_def.app_dir_for_arch(root, arch).join(Self::FILE_NAME);
         fs::write(&path, serde_json::to_vec(&record)?)
@@ -474,7 +474,7 @@ mod tests {
             "package": {"type": "zip"}
         }))
         .expect("invariant: test definition is schema-valid");
-        let exe = app.executable_for_arch(root.path(), CpuArch::X64);
+        let exe = app.app_dir_for_arch(root.path(), CpuArch::X64).join("demo.exe");
         fs::create_dir_all(exe.parent().expect("app dir")).expect("create app dir");
         fs::write(&exe, b"an executable naming no version").expect("write executable");
         let detected = || detect_local_version(root.path(), &app, CpuArch::X64);

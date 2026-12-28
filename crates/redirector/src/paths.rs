@@ -1,4 +1,6 @@
 use crate::winstr::to_wide;
+use portable_profile::{PROFILE_DIR_VARIABLE, ProfileFolder, ROOT_VARIABLE};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use tracing_appender::non_blocking::WorkerGuard;
@@ -8,29 +10,60 @@ use tracing_subscriber::EnvFilter;
 pub struct PathConfig {
     pub root: PathBuf,
     pub ppm_dir: PathBuf,
+    /// `Profiles/<id>`, the profile this process runs in.
+    pub profile_dir: PathBuf,
     pub system_dir: PathBuf,
     pub registry_json: PathBuf,
     pub credentials_json: PathBuf,
     pub logs_dir: PathBuf,
 
-    /// The portable user profile, `<root>/Home`.
+    /// The portable user profile, `Home` in the profile's folder.
     pub user_profile: PathBuf,
 }
 
 /// Environment variable holding a `tracing` filter directive for `redirector.<date>.log`.
 pub const LOG_FILTER_VAR: &str = "PPM_LOG";
 
-static PATHS: LazyLock<PathConfig> = LazyLock::new(build_paths);
+static PATHS: LazyLock<Option<PathConfig>> = LazyLock::new(build_paths);
 static LOGGER_GUARD: LazyLock<WorkerGuard> = LazyLock::new(init_worker_guard);
 
-pub fn init_paths() -> &'static PathConfig {
-    &PATHS
+impl PathConfig {
+    /// The profile's id, which is the name of its folder.
+    pub fn profile_id(&self) -> OsString {
+        self.profile_dir.file_name().unwrap_or_default().to_os_string()
+    }
 }
 
-fn build_paths() -> PathConfig {
+/// Finds the folders this process uses. `false` when it was not told its profile.
+///
+/// # Why nothing stands in for the profile
+/// Any other one would show this application's data to the wrong applications. The process is
+/// refused instead, as one that cannot be isolated is.
+pub fn resolve_paths() -> bool {
+    let is_resolved = PATHS.is_some();
+    if !is_resolved {
+        report_to_debugger(&format!(
+            "redirector: {PROFILE_DIR_VARIABLE} is not set, so the profile of this process is unknown"
+        ));
+    }
+    is_resolved
+}
+
+pub fn init_paths() -> &'static PathConfig {
+    PATHS
+        .as_ref()
+        .expect("invariant: the engine does not load without a profile")
+}
+
+fn build_paths() -> Option<PathConfig> {
+    let profile = ProfileFolder::new(
+        std::env::var_os(PROFILE_DIR_VARIABLE)
+            .filter(|folder| !folder.is_empty())?
+            .into(),
+    );
     let root = resolve_root();
     let ppm_dir = root.join(".ppm");
-    let system_dir = ppm_dir.join("system");
+    let system_dir = profile.system();
     let logs_dir = ppm_dir.join("logs");
 
     ensure_dir(&system_dir);
@@ -39,17 +72,16 @@ fn build_paths() -> PathConfig {
     let registry_json = system_dir.join("registry.json");
     let credentials_json = system_dir.join("credentials.json");
 
-    let user_profile = root.join("Home");
-
-    PathConfig {
+    Some(PathConfig {
         root,
         ppm_dir,
         system_dir,
         registry_json,
         credentials_json,
         logs_dir,
-        user_profile,
-    }
+        user_profile: profile.home(),
+        profile_dir: profile.path().to_path_buf(),
+    })
 }
 
 /// Initializes the high-performance non-blocking concurrent logger.
@@ -133,7 +165,7 @@ fn report_to_debugger(message: &str) {
 
 fn resolve_root() -> PathBuf {
     // 1. Check PPM_ROOT environment variable
-    if let Ok(root_env) = std::env::var("PPM_ROOT") {
+    if let Ok(root_env) = std::env::var(ROOT_VARIABLE) {
         let p = PathBuf::from(root_env);
         if p.exists() {
             return p;

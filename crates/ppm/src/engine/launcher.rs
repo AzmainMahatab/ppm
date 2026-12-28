@@ -112,7 +112,7 @@ fn launcher_path(root: &Path, app_id: &str) -> PathBuf {
 fn launch_style(root: &Path, app: &AppDefinition) -> LaunchStyle {
     let Some(exe) = CpuArch::all()
         .iter()
-        .map(|&arch| app.executable_for_arch(root, arch))
+        .filter_map(|&arch| app.executable_for_arch(root, arch))
         .find(|exe| exe.is_file())
     else {
         return LaunchStyle::Detached;
@@ -167,7 +167,7 @@ pub fn write_launcher(root: &Path, app_id: &str, app: &AppDefinition) -> Result<
 pub fn generate_launchers(root: &Path, manifests: &AppManifests) -> Result<Vec<String>> {
     let mut generated = Vec::new();
     for (app_id, app) in &manifests.apps {
-        if app.is_installed_any_arch(root) {
+        if app.executable.is_some() && app.is_installed_any_arch(root) {
             generated.push(write_launcher(root, app_id, app)?);
         } else if remove_launcher(root, app_id)? {
             tracing::info!("✓ Removed launcher {app_id}.bat: '{app_id}' is no longer installed");

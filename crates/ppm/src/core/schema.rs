@@ -12,19 +12,24 @@ use std::path::{Path, PathBuf};
 
 use crate::core::config::AppManifests;
 use crate::core::layout::PortableLayout;
+use crate::core::profiles::Profiles;
 
-/// Regenerates the JSON Schema from the Rust type model and publishes it to every applicable
+/// Regenerates the JSON Schemas from the Rust type model and publishes them to every applicable
 /// target, returning the files actually written.
 pub fn write_schema_artifacts(root: &Path) -> Result<Vec<PathBuf>> {
-    let schema = schemars::schema_for!(AppManifests);
-    let schema_json = serde_json::to_string_pretty(&schema).context("Failed to serialize apps schema")?;
-
-    let targets = PortableLayout::new(root).schema_targets();
-    for target in &targets {
-        fs::write(target, &schema_json).with_context(|| format!("Failed to write '{}'", target.display()))?;
+    let mut written = Vec::new();
+    for (file_name, schema) in [
+        ("apps.schema.json", schemars::schema_for!(AppManifests)),
+        ("profiles.schema.json", schemars::schema_for!(Profiles)),
+    ] {
+        let text = serde_json::to_string_pretty(&schema)
+            .with_context(|| format!("Failed to serialize {file_name}"))?;
+        for target in PortableLayout::new(root).schema_targets(file_name) {
+            fs::write(&target, &text).with_context(|| format!("Failed to write '{}'", target.display()))?;
+            written.push(target);
+        }
     }
-
-    Ok(targets)
+    Ok(written)
 }
 
 #[cfg(test)]
@@ -39,7 +44,7 @@ mod tests {
 
         let written = write_schema_artifacts(dir.path()).expect("schema generation");
 
-        assert_eq!(written.len(), 2);
+        assert_eq!(written.len(), 4);
         for target in written {
             let contents = std::fs::read_to_string(&target).expect("schema file");
             serde_json::from_str::<serde_json::Value>(&contents).expect("schema must be valid JSON");
@@ -55,6 +60,7 @@ mod tests {
 
         let written = write_schema_artifacts(dir.path()).expect("schema generation must succeed");
 
-        assert_eq!(written, vec![dir.path().join(".ppm").join("apps.schema.json")]);
+        let published = ["apps.schema.json", "profiles.schema.json"];
+        assert_eq!(written, published.map(|name| dir.path().join(".ppm").join(name)));
     }
 }

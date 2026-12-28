@@ -251,7 +251,7 @@ pub fn install_app(
     package::extractor::extract_package(
         &temp_archive,
         &app_def.package,
-        &app_def.executable,
+        app_def.executable.as_ref(),
         arch,
         &target_dir,
     )?;
@@ -310,6 +310,42 @@ pub fn install_plan(list: &AppList, app: &str, archs: &[CpuArch]) -> anyhow::Res
             })
         })
         .collect())
+}
+
+/// Installs `app` (or every application on offer) with its dependencies and puts what was asked for
+/// into the default profile, also what was installed before.
+pub fn install(
+    clients: &HttpClients,
+    root: &Path,
+    list: &AppList,
+    app: &str,
+    archs: &[CpuArch],
+    policy: ReinstallPolicy,
+    observer: &dyn InstallObserver,
+) -> anyhow::Result<()> {
+    engine::profiles::prepare(root)?;
+    let plan = install_plan(list, app, archs)?;
+    let installed = run_install_cycle(clients, root, &list.manifests, &plan, policy, observer);
+
+    let requested: Vec<String> = match app {
+        EVERY_APP => list
+            .offered()
+            .apps
+            .into_iter()
+            .filter(|(_, app)| !app.is_runtime())
+            .map(|(id, _)| id)
+            .collect(),
+        app => vec![app.to_string()],
+    };
+    // Also after a failure or a cancellation: what did get installed is to be used.
+    let enabled = engine::profiles::enable_installed(root, &list.manifests, requested.iter());
+    match (installed, enabled) {
+        (Err(error), Err(also)) => {
+            tracing::error!("{also:#}");
+            Err(error)
+        }
+        (installed, enabled) => installed.and(enabled),
+    }
 }
 
 /// Which applications `update` refreshes.

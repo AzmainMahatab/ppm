@@ -17,7 +17,7 @@ use ppm::engine::launcher::generate_launchers;
 use ppm::package::http::HttpClients;
 use ppm::package::install::{
     Cancelled, CycleStep, InstallObserver, InstallOutcome, InstallStage, ReinstallPolicy, UpdateTarget,
-    install_plan, run_install_cycle, update_plan,
+    install, run_install_cycle, update_plan,
 };
 use ppm::package::removal;
 
@@ -95,8 +95,16 @@ impl Job {
             .get(self.app_id.as_ref())
             .and_then(|app| app.best_arch_for(host))
             .with_context(|| format!("{} has no version for this computer", self.app_name))?;
-        let plan = install_plan(list, &self.app_id, &[arch])?;
-        self.run_cycle(root, list, &plan, reporter)
+        let clients = HttpClients::from_environment()?;
+        install(
+            &clients,
+            root,
+            list,
+            &self.app_id,
+            &[arch],
+            ReinstallPolicy::SkipWhenCurrent,
+            reporter,
+        )
     }
 
     fn update(&self, root: &Path, list: &AppList, reporter: &Reporter) -> Result<()> {

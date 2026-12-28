@@ -47,6 +47,8 @@ function New-PortableRoot([string] $Name, [string] $Access) {
         }
     }
     @{ apps = $apps } | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $root ".ppm/apps.json")
+    @{ profiles = @{ default = @{ apps = @($apps.Keys) } } } | ConvertTo-Json -Depth 6 |
+        Set-Content (Join-Path $root ".ppm/profiles.json")
     $root.FullName
 }
 
@@ -63,7 +65,7 @@ function Invoke-Application([string] $Root, [string] $Id, [pscredential] $Accoun
     $run = ++$script:run
     $output = Join-Path $Root "output$run.txt"
     $done = Join-Path $Root "done$run.txt"
-    $report = Join-Path $Root "Home/$Id.txt"
+    $report = Join-Path $Root "Profiles/default/Home/$Id.txt"
     Remove-Item $report -ErrorAction Ignore
     $script = Join-Path $Root "start$run.cmd"
     "@cd /d `"$Root`"", "@ppm.exe run $Id one `"two three`" > output$run.txt 2>&1", "@echo %ERRORLEVEL% > done$run.txt" | Set-Content $script
@@ -81,7 +83,7 @@ function Invoke-Application([string] $Root, [string] $Id, [pscredential] $Accoun
 
 # Clicks application $Id in the desktop app, run by $Account, and returns what the application reported.
 function Open-FromDesktop([string] $Root, [string] $Id, [pscredential] $Account) {
-    $report = Join-Path $Root "Home/$Id.txt"
+    $report = Join-Path $Root "Profiles/default/Home/$Id.txt"
     Remove-Item $report -ErrorAction Ignore
     $done = Join-Path $Root "desktop-$Id.txt"
     $script = Join-Path $Root "desktop-$Id.ps1"

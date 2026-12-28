@@ -226,8 +226,25 @@ impl TestEnvironment {
         output
     }
 
+    /// Writes the root's applications, and one profile that uses every one of them.
     fn write_manifest(&self, apps_json: &str) {
         fs::write(self.root().join(".ppm").join("apps.json"), apps_json).expect("Failed to write apps.json");
+        let manifest: serde_json::Value = serde_json::from_str(apps_json).expect("the manifest is JSON");
+        let ids: Vec<&String> = manifest["apps"].as_object().expect("apps").keys().collect();
+        self.write_profiles(&serde_json::json!({ "profiles": { "default": { "apps": ids } } }));
+    }
+
+    fn write_profiles(&self, profiles: &serde_json::Value) {
+        fs::write(
+            self.root().join(".ppm").join("profiles.json"),
+            profiles.to_string(),
+        )
+        .expect("Failed to write profiles.json");
+    }
+
+    /// The folder of a profile.
+    fn profile(&self, id: &str) -> PathBuf {
+        self.root().join("Profiles").join(id)
     }
 }
 
@@ -253,10 +270,10 @@ fn test_e2e_isolation_with_probe() {
 
     // The hive is an append-only journal: one record per intercepted mutation, so the probe's
     // registry writes must be durable in it rather than in a rewritten snapshot file.
-    let reg_journal = env.root().join(".ppm").join("system").join("registry.jsonl");
+    let reg_journal = env.profile("default").join("system").join("registry.jsonl");
     assert!(
         reg_journal.is_file(),
-        "registry.jsonl should exist in .ppm/system"
+        "registry.jsonl should exist in the profile"
     );
     let reg_content = fs::read_to_string(&reg_journal).unwrap();
     assert!(
@@ -271,11 +288,11 @@ fn test_e2e_isolation_with_probe() {
 
     // Windows makes this folder for every user, so applications write into it without looking.
     let start_menu = env
-        .root()
+        .profile("default")
         .join(r"Home\AppData\Roaming\Microsoft\Windows\Start Menu\Programs");
     assert!(start_menu.is_dir(), "the portable profile must have a Start menu");
 
-    let keys = fs::read_to_string(env.root().join(".ppm").join("system").join("keys.json"))
+    let keys = fs::read_to_string(env.profile("default").join("system").join("keys.json"))
         .expect("the application's keys are in the portable root");
     assert!(keys.contains("PPMTestProbe-Identity") && !keys.contains("PPMTestProbe-Deleted"));
 
@@ -285,11 +302,17 @@ fn test_e2e_isolation_with_probe() {
         "a secret Windows can open is tied to this PC and lost on the next one"
     );
 
-    let cred_json = env.root().join(".ppm").join("system").join("credentials.json");
+    let cred_json = env.profile("default").join("system").join("credentials.json");
     assert!(
         cred_json.is_file(),
-        "credentials.json should exist in .ppm/system"
+        "credentials.json should exist in the profile"
     );
+    for old in [".ppm/system", "Home"] {
+        assert!(
+            !env.root().join(old).exists(),
+            "'{old}' would be shared by all profiles"
+        );
+    }
 
     // Boundary verification guard: the probe must have exercised and passed the process
     // identity boundary; a silent AUMID regression can no longer pass the suite.
@@ -356,7 +379,11 @@ impl FixtureApplications {
     }
 
     fn report_file(&self, reporter: &str) -> PathBuf {
-        self.env.root().join("Home").join(reporter).with_extension("txt")
+        self.env
+            .profile("default")
+            .join("Home")
+            .join(reporter)
+            .with_extension("txt")
     }
 
     fn run(&self, app: &str, arguments: &[&str]) -> Output {
@@ -400,6 +427,46 @@ fn a_dotnet_application_for_any_processor_runs_isolated() {
         FixtureApplications::new(false).report_of(app, app, &["one", "two three"]),
         "administrator=false engine=true arguments=one|two three"
     );
+}
+
+/// Two profiles share the installed program and nothing it saves.
+#[test]
+#[cfg(windows)]
+fn each_profile_keeps_what_its_applications_save_to_itself() {
+    let fixtures = FixtureApplications::new(false);
+    let app = FixtureApplications::WINDOWED;
+    let report = |id: &str| {
+        fixtures
+            .env
+            .profile(id)
+            .join("Home")
+            .join(app)
+            .with_extension("txt")
+    };
+    let run_in = |id: &str| {
+        fixtures.env.write_profiles(&serde_json::json!({
+            "default": id,
+            "profiles": {"work": {"apps": [app]}, "personal": {"apps": [app]}, "empty": {"apps": []}}
+        }));
+        fixtures.run(app, &[id])
+    };
+
+    assert_eq!(run_in("work").status.code(), Some(7));
+    assert!(report("work").is_file() && !fixtures.env.profile("personal").exists());
+
+    assert_eq!(run_in("personal").status.code(), Some(7));
+    for id in ["work", "personal"] {
+        let report = fs::read_to_string(report(id)).expect("the fixture's report");
+        assert!(report.ends_with(&format!("arguments={id}")), "{id}: {report}");
+    }
+
+    let refused = run_in("empty");
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success() && message.contains("not in the profile 'empty'"),
+        "{message}"
+    );
+    assert!(!report("empty").exists(), "it was started");
 }
 
 /// Applications are carried to PCs where the user has no administrator rights, so one that demands
