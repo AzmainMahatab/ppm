@@ -97,6 +97,7 @@ graph TD
 │ 4. Shell Paths       │ shell32 / windows.storage.dll │ Known Folders / Profile Paths   │
 │ 5. Process Identity  │ shell32.dll                   │ SetCurrentProcessExplicitAppId  │
 │ 6. Startup           │ combase.dll / kernel32.dll    │ Task Scheduler, Restart Request │
+│ 7. Single Instance   │ kernelbase.dll                │ Own Mutexes, Pipes Named So     │
 └──────────────────────┴───────────────────────────────┴─────────────────────────────────┘
 ```
 
@@ -131,6 +132,8 @@ graph TD
 | **`CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUserW`/`A`** | `userenv.dll` | Windows builds these variables from the user's profile, not from the caller's environment, so `%LOCALAPPDATA%` was the host's. The portable profile's variables are put into the block, and strings are expanded against it. Windows' account library finds its cache this way. The ANSI expansion calls the wide one, but in an x64 process on ARM64 that call bypasses the hook, so both are hooked. |
 | **`SetCurrentProcessExplicitAppUserModelID`** | `shell32.dll` | Proactively sets an identity of its root and profile (`PPM.Portable.<root-hash>.<profile-hash>.<App>`) during DLL attach, and maps app-initiated calls into the same isolated domain. |
 | **`CoCreateInstance`, `CoCreateInstanceEx`, `CoGetClassObject`** | `combase.dll` | Refuse the two Task Scheduler classes, and to an administrator's application Explorer's `ShellWindows`; forward every other class. A service stores the tasks, so no hook on the application's own writes sees them - see ADR-011. |
+| **`CreateMutexW`, `CreateMutexExW`, `OpenMutexW`** | `kernelbase.dll` | Put the profile's namespace into a name given by a file under `Apps/`, so that an application that runs once does so in each profile - see ADR-016. |
+| **`CreateNamedPipeW`, `WaitNamedPipeW`, `CreateFileW`** | `kernelbase.dll` | The same for a pipe whose name contains the name of such a mutex. Every other path passes unchanged. |
 | **`RegisterApplicationRestart`** | `kernel32.dll` | Refused: Windows would start the application again without the engine. |
 A registry handle the engine never watched being opened has no knowable key path. Reads on such
 a handle fall through to the host (the documented copy-on-write behavior), while mutations are
@@ -147,10 +150,10 @@ An enumeration reports no class string and a zeroed last-write time for a subkey
 records neither, and the merged index does not map back to a host index that could supply them.
 Zero is the documented "unknown" here, not a fabricated value.
 
-Kernel synchronization objects, named pipes, and host window discovery are intentionally **not**
-intercepted. An exploration of that boundary (33 additional Win32 detours) is preserved at commit
-`96554ad` and can be resurrected if a real application exhibits fixed-name single-instance or IPC
-collisions; [ADR-004](docs/adr/004-reject-kernel-object-and-window-discovery-boundary.md) lists
+Events, semaphores, file mappings, all other named pipes, and host window discovery are intentionally
+**not** intercepted. An exploration of that boundary (33 additional Win32 detours) is preserved at
+commit `96554ad`, for a real application that turns out to need more of it;
+[ADR-004](docs/adr/004-reject-kernel-object-and-window-discovery-boundary.md) lists
 what it learned.
 
 The registry is hooked at the Win32 layer, not in `ntdll.dll`. An early version detoured
@@ -219,6 +222,7 @@ crates/redirector/src/
 │   ├── vault.rs                    # Portable Credential Vault, keyed by target+type (credentials.json)
 │   └── hooks.rs                    # Cred* API Detours
 │
+├── instance.rs                     # Names of a single instance, per profile - ADR-016
 ├── startup.rs                      # Refuses what would have Windows start a program - ADR-011
 │
 └── shell/                            # Shell & Profile Isolation
@@ -316,7 +320,8 @@ crates/desktop/                     # ppm-desktop.exe: the window, over the ppm 
 ### E. Verification Probe & Integration Tests
 ```
 crates/test-probe/                  # Isolated probe package (bin-artifact dev-dependency of ppm)
-├── src/main.rs                     # Suite Dispatcher (--child / --echo-args / --help modes)
+├── src/main.rs                     # Suite Dispatcher (--child / --echo-args / --once / --help modes)
+├── src/single_instance.rs          # An Application That Runs Once, as Two Profiles Start It
 ├── src/support.rs                  # UTF-16 Marshalling Helpers
 └── src/suites/                     # One Suite Per Isolation Boundary
     ├── registry.rs                 # Registry Copy-on-Write (against a harness-seeded host tree)

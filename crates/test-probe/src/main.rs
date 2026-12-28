@@ -3,6 +3,7 @@
 //! Each module in `suites/` verifies one isolation boundary contract live, under
 //! full redirector injection. Exit codes 1-6 identify the failing suite.
 
+mod single_instance;
 mod suites;
 mod support;
 
@@ -29,6 +30,16 @@ fn main() {
                 eprintln!("[FAIL] the folder it was started in: {error}");
                 std::process::exit(1);
             }
+        }
+        std::process::exit(0);
+    }
+
+    if let [_, option, message] = args.as_slice()
+        && option == "--once"
+    {
+        if let Err(error) = single_instance::run(message) {
+            eprintln!("[FAIL] an application that runs once: {error}");
+            std::process::exit(1);
         }
         std::process::exit(0);
     }

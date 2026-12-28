@@ -2,6 +2,7 @@ pub mod credentials;
 pub mod detour;
 pub(crate) mod file_lock;
 pub(crate) mod host_modules;
+pub mod instance;
 pub mod paths;
 pub(crate) mod persist;
 pub mod process;
@@ -89,6 +90,7 @@ pub unsafe extern "system" fn DllMain(
             credentials::init_hooks();
             shell::init_hooks();
             startup::init_hooks();
+            instance::init_hooks();
         }
         DLL_PROCESS_DETACH => {
             // Note: Keep DllMain clean on process detach to avoid TLS teardown issues

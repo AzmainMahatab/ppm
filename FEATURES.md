@@ -5,7 +5,7 @@
 `ppm` executes Windows applications from any directory (typically a USB drive) as if they
 were normally installed — without touching the host operating system. At process attach,
 the embedded engine (`redirector64.dll` / `redirector32.dll`, one build per machine) enforces
-six isolation boundaries via Microsoft Detours:
+seven isolation boundaries via Microsoft Detours:
 
 | # | Isolation Boundary | Intercepted APIs | Effect |
 | :--- | :--- | :--- | :--- |
@@ -15,6 +15,7 @@ six isolation boundaries via Microsoft Detours:
 | 4 | Shell Paths | `SHGetKnownFolderPath`, `SHGetFolderPathW`/`A`, `SHGetSpecialFolderPathW`/`A`, their item-list forms, `GetUserProfileDirectoryW`/`A`, `CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUserW`/`A` | Every per-user folder resolves into the profile's `Home/`: profile, AppData, Documents, Desktop, Downloads, Saved Games and the rest, and `%TEMP%`. An application that keeps data of its own in `ProgramData` can be given a portable one through its `env` block |
 | 5 | Process Identity | `SetCurrentProcessExplicitAppUserModelID` | Identity of its root and profile established proactively; app-initiated calls are re-parented |
 | 6 | Startup | `CoCreateInstance`, `CoCreateInstanceEx`, `CoGetClassObject`, `RegisterApplicationRestart` | An application cannot schedule tasks or ask to be started again after a restart: Windows would start it without the engine. As administrator it cannot have Explorer start a program for it. Its `Run` entries and startup shortcuts stay in the portable root through boundaries 1 and 4 |
+| 7 | Single Instance | `CreateMutexW`, `CreateMutexExW`, `OpenMutexW`, `CreateNamedPipeW`, `WaitNamedPipeW`, `CreateFileW` | An application that runs only once, such as Microsoft Teams, does so in each profile, beside a copy installed on the PC. Only the names of its own mutexes and of the pipes named after them change |
 
 Applications run as an ordinary user, also when their program demands administrator rights or `ppm`
 itself has them; an entry with `"administrator": true` has Windows ask for them. A program an ordinary

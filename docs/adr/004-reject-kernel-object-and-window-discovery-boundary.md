@@ -1,6 +1,7 @@
 # ADR-004: Reject the Kernel-Object & Window-Discovery Boundary
 
-**Status**: Rejected for inclusion (exploration preserved in history)
+**Status**: Rejected for inclusion (exploration preserved in history). [ADR-016](016-single-instance-names-per-profile.md)
+takes up mutexes and the pipes named after them, on evidence from Microsoft Teams.
 
 ## Context
 

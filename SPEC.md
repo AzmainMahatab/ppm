@@ -101,6 +101,7 @@ application saves belongs to the profile it runs in.
 | 4 | Shell Paths | Every folder whose Windows default lies in the user profile resolves to the same place under the profile's `Home/`, through the known-folder, CSIDL and item-list APIs, and is created when missing. Where the host user moved a folder to (Ex: `Downloads` on another drive) is ignored. The registry keys that record these folders (`User Shell Folders`, `Shell Folders`) name the same places. So do the environments Windows builds from the user's profile (`CreateEnvironmentBlock`, `ExpandEnvironmentStringsForUser`). The Start menu folder, which Windows makes for every user, exists before the application starts. Machine-wide folders such as `ProgramData` keep their host path, unless the application's `env` block sets the `ProgramData` variable: the folder APIs then name that place too. |
 | 5 | Process Identity | An identity of its root and profile exists from the first instant of process execution; app-initiated identity calls are re-parented into the same namespace. |
 | 6 | Startup | Windows never starts a program for an application, because it would start it without the engine. The Task Scheduler's COM classes are refused with `E_ACCESSDENIED` and `RegisterApplicationRestart` with `E_FAIL`. An application that runs as administrator is refused Explorer's `ShellWindows` class the same way, through which it would have Explorer start a program without those rights. `Run` entries and startup shortcuts are kept in the portable root by boundaries 1 and 4 (ADR-011). |
+| 7 | Single Instance | An application that runs once does so in each profile, beside a copy installed on the PC. A mutex named by a file under `Apps/` has the namespace of 3.1 in its name, and so has a pipe whose name contains the name of such a mutex. Mutexes of system libraries and all other pipes keep their names (ADR-016). |
 
 ### 3.1 Identity Format
 
@@ -254,11 +255,12 @@ Profiles/<id>/system/    registry.jsonl (op journal), credentials.json, keys.jso
 
 ## 5. Probe & Exit-Code Contract
 
-`test-probe` runs six boundary suites sequentially under full injection:
+`test-probe` runs a suite for each of the boundaries 1 to 6 sequentially under full injection. Boundary 7
+needs several processes in two profiles, and has an integration test of its own:
 
 | Exit code | Meaning |
 | :--- | :--- |
-| 0 | All six boundary suites passed |
+| 0 | All six suites passed |
 | 1 | Registry suite failure |
 | 2 | Shell paths suite failure |
 | 3 | Credentials suite failure |
@@ -272,7 +274,8 @@ namespace; the shell-paths suite asks every folder API family for profile folder
 temporary folder and a machine-wide folder that must stay on the host.
 
 Auxiliary modes: `--child` (verify isolated environment in a spawned child),
-`--echo-args` (argument passthrough echo), `--help` (passthrough help).
+`--echo-args` (argument passthrough echo), `--once <message>` (an application that runs once: a further
+start hands its message to the first one), `--help` (passthrough help).
 
 Fixture applications beside it stand for a kind of program each: `windowed-app` (no console),
 `demanding-app` (its manifest demands administrator rights) and `any-processor-app` (.NET
@@ -321,10 +324,9 @@ copy is deleted. Three consequences follow.
 
 ## 7. Intentional Non-Goals
 
-Kernel synchronization objects, named pipes, and host window discovery are **not**
-intercepted. An exploration of that boundary is preserved at commit `96554ad`.
-Resurrection policy: only if the live e2e probe demonstrates a contract gap
-(i.e., a real application exhibits fixed-name single-instance or IPC collisions that
-the four path/identity boundaries cannot already resolve). See
+Events, semaphores, file mappings, named pipes other than those of boundary 7, and host window
+discovery are **not** intercepted. An exploration of that boundary is preserved at commit `96554ad`.
+Resurrection policy: only what the live e2e probe shows a real application to need, as Microsoft
+Teams did for boundary 7. See
 [ADR-004](docs/adr/004-reject-kernel-object-and-window-discovery-boundary.md) and
 [ADR-005](docs/adr/005-e2e-probe-as-scope-arbiter.md).

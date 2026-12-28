@@ -548,6 +548,76 @@ fn an_application_runs_in_two_profiles_at_once_and_each_is_told_apart() {
     wait_until([false, false, false]);
 }
 
+/// Microsoft Teams finds its running instance by a mutex and talks to it through a pipe, both with
+/// fixed names.
+#[test]
+fn an_application_that_runs_once_does_so_in_each_profile() {
+    use std::io::{BufRead, BufReader, Read};
+    use std::process::{Child, ChildStdout, Stdio};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+
+    let env = TestEnvironment::new();
+    env.deploy_binary("TestProbe", "test-probe.exe");
+    env.write_manifest(
+        r#"{ "apps": { "once": {
+            "name": "Once", "target_dir": "TestProbe", "executable": "test-probe.exe",
+            "version_check": { "type": "github_release", "repo": "owner/repo" }, "package": { "type": "zip" }
+        } } }"#,
+    );
+    env.write_profiles(&serde_json::json!({
+        "default": "work",
+        "profiles": {"work": {"apps": ["once"]}, "personal": {"apps": ["once"]}}
+    }));
+    let command = |profile: &str, message: &str| {
+        let mut command = Command::new(env.root().join("ppm.exe"));
+        command
+            .args(["run", "-p", profile, "once", "--once", message])
+            .current_dir(env.root())
+            .env("PPM_ROOT", env.root());
+        command
+    };
+    let start_first = |profile: &str| -> (Child, BufReader<ChildStdout>) {
+        let mut child = command(profile, "unused")
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("start ppm");
+        let mut output = BufReader::new(child.stdout.take().expect("its output"));
+        let mut line = String::new();
+        while !line.contains("[ONCE]") {
+            line.clear();
+            let length = output.read_line(&mut line).expect("a line");
+            assert_ne!(length, 0, "the application in '{profile}' ended without a word");
+        }
+        assert_eq!(line.trim_end(), "[ONCE] first", "in '{profile}'");
+        (child, output)
+    };
+
+    // The copy installed on the PC runs too.
+    // SAFETY: the name is NUL-terminated; the other arguments are defaults.
+    let of_the_pc = unsafe { CreateMutexW(std::ptr::null(), 0, windows_sys::core::w!("PpmProbeOnce")) };
+    assert!(!of_the_pc.is_null());
+
+    let first = ["work", "personal"].map(|profile| (profile, start_first(profile)));
+    // The one started last is told first, so that neither order of the pipes passes by chance.
+    for profile in ["personal", "work"] {
+        let output = command(profile, profile).output().expect("a further start");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            text.contains(&format!("[ONCE] handed over {profile}")),
+            "{output:?}"
+        );
+    }
+    for (profile, (mut child, mut output)) in first {
+        let mut rest = String::new();
+        output.read_to_string(&mut rest).expect("the rest of its output");
+        assert!(
+            rest.contains(&format!("[ONCE] told {profile}")),
+            "in '{profile}': {rest}"
+        );
+        assert!(child.wait().expect("its end").success());
+    }
+}
+
 /// Applications are carried to PCs where the user has no administrator rights, so one that demands
 /// them starts without, whether `ppm` itself has them or not, and so does what an application starts.
 #[test]
