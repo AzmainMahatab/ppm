@@ -7,6 +7,7 @@ mod my_apps;
 mod profile_form;
 mod setup;
 mod view;
+mod wiring_form;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
@@ -23,6 +24,7 @@ use gpui_kit::{
 };
 use ppm::core::arch::CpuArch;
 use ppm::core::profiles::{Profile, ProfileId};
+use ppm::core::wiring::Use;
 use ppm::engine::profiles::ProfileEdit;
 use ppm::engine::running::RunningApps;
 use ppm::engine::{init, launcher, profiles};
@@ -159,6 +161,11 @@ enum Request {
     SaveProfile {
         id: Option<ProfileId>,
         edit: ProfileEdit,
+    },
+    /// Sets who answers in the profile `id`.
+    SaveChoices {
+        id: ProfileId,
+        choices: Use,
     },
     CheckForUpdates,
     RefreshCatalog,
@@ -396,7 +403,23 @@ impl MainWindow {
         match request {
             Request::Open { app_id, profile } => self.open(&app_id, profile, cx),
             Request::Run(job) => self.enqueue(job, window, cx),
-            Request::SaveProfile { id, edit } => self.save_profile(id, edit, window, cx),
+            Request::SaveProfile { id, edit } => {
+                let title = format!("The profile {} was not saved", edit.name);
+                let retry = Request::SaveProfile {
+                    id: id.clone(),
+                    edit: edit.clone(),
+                };
+                let save = move |root: &Path| profiles::save(root, id.as_ref(), &edit);
+                self.change_profile(title, retry, save, window, cx);
+            }
+            Request::SaveChoices { id, choices } => {
+                let retry = Request::SaveChoices {
+                    id: id.clone(),
+                    choices: choices.clone(),
+                };
+                let save = move |root: &Path| profiles::set_choices(root, &id, &choices).map(|()| id);
+                self.change_profile("The choices were not saved", retry, save, window, cx);
+            }
             Request::CheckForUpdates => self.check_for_updates(window, cx),
             Request::RefreshCatalog => self.refresh_catalog(window, cx),
             Request::SetUp => self.set_up(window, cx),
@@ -662,11 +685,12 @@ impl MainWindow {
 
 /// Changing the profiles.
 impl MainWindow {
-    /// Saves a profile and shows it.
-    fn save_profile(
+    /// Does `save` in the background and shows the profile it returns.
+    fn change_profile(
         &mut self,
-        id: Option<ProfileId>,
-        edit: ProfileEdit,
+        failure_title: impl Into<SharedString>,
+        retry: Request,
+        save: impl FnOnce(&Path) -> anyhow::Result<ProfileId> + Send + 'static,
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
@@ -674,28 +698,22 @@ impl MainWindow {
             return;
         };
         let (root, list) = (self.root.clone(), library.list.clone());
+        let failure_title = failure_title.into();
         cx.spawn_in(window, async move |this, cx| {
             let saved = cx
-                .background_spawn({
-                    let (id, edit) = (id.clone(), edit.clone());
-                    async move {
-                        let saved = profiles::save(&root, id.as_ref(), &edit)?;
-                        // Another default changes the names of the launchers.
-                        launcher::generate_launchers(&root, &list.manifests)?;
-                        anyhow::Ok(saved)
-                    }
+                .background_spawn(async move {
+                    let saved = save(&root)?;
+                    // Another default changes the names of the launchers.
+                    launcher::generate_launchers(&root, &list.manifests)?;
+                    anyhow::Ok(saved)
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {
                 match saved {
                     Ok(saved) => this.switch_profile(saved, cx),
                     Err(error) => {
-                        tracing::error!("The profile '{}' was not saved: {error:#}", edit.name);
-                        this.report(
-                            format!("The profile {} was not saved", edit.name),
-                            format!("{error:#}"),
-                            Request::SaveProfile { id, edit },
-                        );
+                        tracing::error!("{failure_title}: {error:#}");
+                        this.report(failure_title, format!("{error:#}"), retry);
                     }
                 }
                 this.reload(window, cx);

@@ -2,24 +2,20 @@
 //! it is the default one.
 
 use std::collections::BTreeSet;
-use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Selectable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px, rgb,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, WeakEntity, Window, div, px, rgb,
 };
 use ppm::core::profiles::{Badge, BadgeColor, BadgeLabel, ColorBadge, IconBadge, Profile, ProfileId};
 use ppm::engine::profiles::ProfileEdit;
 
-use super::{MainWindow, Request, my_apps};
+use super::{MainWindow, Request, dialogs, my_apps};
 
 /// The colours offered, far enough apart to be told from each other on a taskbar button.
 const COLORS: [(&str, &str); 8] = [
@@ -102,20 +98,14 @@ impl MainWindow {
     }
 }
 
-fn show(
-    form: &Entity<ProfileForm>,
-    main_window: gpui_kit::WeakEntity<MainWindow>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+fn show(form: &Entity<ProfileForm>, main_window: WeakEntity<MainWindow>, window: &mut Window, cx: &mut App) {
     let title = match form.read(cx).id {
         Some(_) => "Edit profile",
         None => "New profile",
     };
     let save = {
         let form = form.clone();
-        // Whether the form was in order, so that the dialog can close.
-        Rc::new(move |window: &mut Window, cx: &mut App| {
+        move |window: &mut Window, cx: &mut App| {
             let Some(edit) = form.update(cx, |form, cx| form.finish(cx)) else {
                 return false;
             };
@@ -128,43 +118,14 @@ fn show(
                 .update(cx, |this, cx| this.request(request, window, cx))
                 .ok();
             true
-        })
+        }
     };
+    let error = {
+        let form = form.clone();
+        move |cx: &App| form.read(cx).error.clone()
+    };
+    dialogs::open_form(title, form.clone().into(), error, save, window, cx);
     let name = form.read(cx).name.clone();
-    let form = form.clone();
-    window.open_dialog(cx, move |dialog, _, cx| {
-        let error = form.read(cx).error.clone();
-        let (on_enter, on_click) = (save.clone(), save.clone());
-        dialog
-            .title(title)
-            .on_ok(move |_, window, cx| on_enter(window, cx))
-            .child(form.clone())
-            .footer(
-                DialogFooter::new()
-                    // Beside the buttons it is in sight wherever the form is scrolled to.
-                    .children(error.map(|error| {
-                        div()
-                            .id("profile-error")
-                            .flex_1()
-                            .text_sm()
-                            .text_color(cx.theme().danger)
-                            .child(error)
-                    }))
-                    .child(
-                        Button::new("cancel-profile")
-                            .outline()
-                            .label("Cancel")
-                            .on_click(|_, window, cx| window.close_dialog(cx)),
-                    )
-                    .child(Button::new("save-profile").primary().label("Save").on_click(
-                        move |_, window, cx| {
-                            if on_click(window, cx) {
-                                window.close_dialog(cx);
-                            }
-                        },
-                    )),
-            )
-    });
     name.update(cx, |name, cx| name.focus(window, cx));
 }
 

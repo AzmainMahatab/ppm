@@ -194,7 +194,8 @@ async fn each_profile_shows_its_own_applications(cx: &mut TestAppContext) {
     .await;
 
     act(cx, window, |window, cx| window.click("profile", cx));
-    // The second profile stands before the commands Edit and New.
+    // The second profile stands before the three commands.
+    act(cx, window, |window, cx| window.press("up", cx));
     act(cx, window, |window, cx| window.press("up", cx));
     act(cx, window, |window, cx| window.press("up", cx));
     act(cx, window, |window, cx| window.press("up", cx));
@@ -246,20 +247,20 @@ async fn a_profile_is_created_from_the_window_and_becomes_the_default(cx: &mut T
     act(cx, window, |window, cx| window.press("up", cx));
     act(cx, window, |window, cx| window.press("enter", cx));
     cx.wait_for(window, PATIENCE, |window, _| {
-        window.try_find("save-profile").is_some()
+        window.try_find("save-form").is_some()
     })
     .await;
 
     // Without a name it is not saved, and the form stays.
-    act(cx, window, |window, cx| window.click("save-profile", cx));
+    act(cx, window, |window, cx| window.click("save-form", cx));
     act(cx, window, |window, cx| {
-        assert!(window.try_find("save-profile").is_some());
+        assert!(window.try_find("save-form").is_some());
         window.input("At work", cx);
     });
     act(cx, window, |window, cx| window.click("Teal", cx));
     act(cx, window, |window, cx| window.click("use-beta", cx));
     act(cx, window, |window, cx| window.click("default-profile", cx));
-    act(cx, window, |window, cx| window.click("save-profile", cx));
+    act(cx, window, |window, cx| window.click("save-form", cx));
     cx.wait_for(window, PATIENCE, |window, _| {
         window.try_find("open-alpha").is_none() && window.try_find("open-beta").is_some()
     })
@@ -277,5 +278,59 @@ async fn a_profile_is_created_from_the_window_and_becomes_the_default(cx: &mut T
     assert!(
         root.path().join("beta@default.bat").is_file(),
         "the launchers follow the default"
+    );
+}
+
+#[gpui_kit::test]
+async fn the_user_chooses_who_answers_a_command_that_two_applications_offer(cx: &mut TestAppContext) {
+    let root = portable_root(&["Alpha", "Beta"]);
+    let layout = PortableLayout::new(root.path());
+    let read = |path: &Path| -> serde_json::Value {
+        let text = std::fs::read_to_string(path).expect("file");
+        serde_json::from_str(&text).expect("JSON")
+    };
+    let mut entries = read(&layout.own_apps());
+    for app in ["alpha", "beta"] {
+        entries["apps"][app]["provides"] =
+            serde_json::json!({"commands": {"tool": "app.exe"}, "opens": [".pdf"]});
+    }
+    std::fs::write(layout.own_apps(), entries.to_string()).expect("entries");
+    let profiles = serde_json::json!({ "profiles": {"default": {"apps": ["alpha", "beta"]}}});
+    std::fs::write(layout.profiles(), profiles.to_string()).expect("profiles");
+    let window = open_window(cx, root.path()).await;
+    cx.wait_for(window, PATIENCE, |window, _| {
+        window.try_find("open-beta").is_some()
+    })
+    .await;
+
+    // Before the last command of the menu, New profile.
+    act(cx, window, |window, cx| window.click("profile", cx));
+    act(cx, window, |window, cx| window.press("up", cx));
+    act(cx, window, |window, cx| window.press("up", cx));
+    act(cx, window, |window, cx| window.press("enter", cx));
+    cx.wait_for(window, PATIENCE, |window, _| {
+        window.try_find("answer-tool").is_some()
+    })
+    .await;
+    // The last entry of the menu: Beta is preferred wherever both offer something.
+    act(cx, window, |window, cx| window.click("answer-tool", cx));
+    act(cx, window, |window, cx| window.press("up", cx));
+    act(cx, window, |window, cx| window.press("enter", cx));
+    // Automatic, Alpha, Beta, this PC, nobody; then to prefer Alpha.
+    act(cx, window, |window, cx| window.click("answer-.pdf", cx));
+    act(cx, window, |window, cx| window.press("up", cx));
+    act(cx, window, |window, cx| window.press("up", cx));
+    act(cx, window, |window, cx| window.press("enter", cx));
+    act(cx, window, |window, cx| window.click("save-form", cx));
+    cx.wait_for(window, PATIENCE, |_, _| {
+        read(&layout.profiles())["profiles"]["default"]
+            .get("use")
+            .is_some()
+    })
+    .await;
+
+    assert_eq!(
+        read(&layout.profiles())["profiles"]["default"]["use"],
+        serde_json::json!({"prefer": ["beta"], "opens": {".pdf": "none"}})
     );
 }

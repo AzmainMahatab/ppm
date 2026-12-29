@@ -403,14 +403,14 @@ impl Badge {
 fn undecided_in<T: Offer>(profile: &Profile, manifests: &AppManifests) -> Vec<String> {
     bindings::<T>(profile, manifests, |_| true)
         .into_iter()
-        .filter(|(_, binding)| !binding.undecided.is_empty())
+        .filter(|(_, binding)| !binding.undecided().is_empty())
         .filter_map(|(offer, binding)| {
             let Target::App(winner) = binding.target else {
                 return None;
             };
             Some(format!(
                 "{} all offer '{}', and '{winner}' is used. Put the one you want into \"use\": {{ \"prefer\": [...] }}",
-                binding.undecided.join(", "),
+                binding.undecided().join(", "),
                 offer.as_str()
             ))
         })

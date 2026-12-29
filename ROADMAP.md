@@ -115,13 +115,13 @@
   - [x] R67a Profile configuration and per-profile isolation — `.ppm/profiles.json` defines profiles and enabled apps, each profile runs in `Profiles/<id>/Home/` and `Profiles/<id>/system/`, SDKs without an entrypoint follow their dependents, and an existing single-root folder migrates to `Profiles/default/`. [details](docs/roadmap/R67.md#r67a-profile-configuration-and-per-profile-isolation)
   - [x] R67b Profile taskbar badges and multi-instance support — each profile groups separately on the taskbar with its configured badge, the same application can run in multiple profiles at once, and CLI and window select and track running apps per profile. [details](docs/roadmap/R67.md#r67b-profile-taskbar-badges-and-multi-instance-support)
   - [~] R67c Runtimes in the catalog without an executable — the published `webview2` entry has no `executable`, and only `executable` decides what is a runtime. [details](docs/roadmap/R67.md#r67c-runtimes-in-the-catalog-without-an-executable) ⏸ since 2026-12-28: a `ppm` release that contains R67a
-- [~] R66 Portable applications find each other — an application running in a profile resolves commands, links and file types from the applications in that profile, with explicit overrides and host fallback. [details](docs/roadmap/R66.md#r66-portable-applications-find-each-other)
+- [x] R66 Portable applications find each other — an application running in a profile resolves commands, links and file types from the applications in that profile, with explicit overrides and host fallback. [details](docs/roadmap/R66.md#r66-portable-applications-find-each-other)
   - [x] R66a Commands within a profile — declared commands resolve through a per-profile shim directory on `PATH`, honoring `use.commands`, `use.prefer` and `use.fallback`. [details](docs/roadmap/R66.md#r66a-commands-within-a-profile)
   - [x] R66b Links and file types within a profile — declared URL schemes and extensions open with the profile's applications, honoring `use.opens`, `use.prefer` and `use.fallback`. [details](docs/roadmap/R66.md#r66b-links-and-file-types-within-a-profile)
-  - [~] R66c Profile and wiring controls in the window — `ppm-desktop` switches profiles, edits a profile's enabled apps and badge, and views or overrides its command and open handlers. [details](docs/roadmap/R66.md#r66c-profile-and-wiring-controls-in-the-window)
+  - [x] R66c Profile and wiring controls in the window — `ppm-desktop` switches profiles, edits a profile's enabled apps and badge, and views or overrides its command and open handlers. [details](docs/roadmap/R66.md#r66c-profile-and-wiring-controls-in-the-window)
     - [x] R66c1 Work in a chosen profile — the window switches between profiles; opening, adding and removing apps happen in the one shown. [details](docs/roadmap/R66.md#r66c1-work-in-a-chosen-profile)
     - [x] R66c2 Manage profiles — the window creates a profile, changes its name, badge and apps, and makes it the default. [details](docs/roadmap/R66.md#r66c2-manage-profiles)
-    - [ ] R66c3 Choose who answers — the window shows who answers each command and opens each link and file, marks what was left to chance, and lets the user choose. [details](docs/roadmap/R66.md#r66c3-choose-who-answers)
+    - [x] R66c3 Choose who answers — the window shows who answers each command and opens each link and file, marks what was left to chance, and lets the user choose. [details](docs/roadmap/R66.md#r66c3-choose-who-answers)
 
 ## Desktop application
 
@@ -152,6 +152,7 @@
 - [~] S7 OBS Studio in the catalog — OBS Studio can be installed and opened from the list. ⏸ since 2026-12-28: a ppm release that starts applications in their program's folder. [details](docs/roadmap/S7.md#s7-obs-studio-in-the-catalog)
 - [ ] S8 A live check of children started with other credentials — `CreateProcessWithLogonW` is checked on a disposable CI machine without harming a user's master keys. [details](docs/roadmap/S8.md#s8-a-live-check-of-children-started-with-other-credentials)
 - [ ] S9 A real Chromium in the automated checks — an engine change that ends the processes showing an application's pages fails a check. [details](docs/roadmap/S9.md#s9-a-real-chromium-in-the-automated-checks)
+- [ ] S10 An application sometimes hangs while the engine starts in it — many rounds of the end-to-end tests on x64 pass, each with a time limit. [details](docs/roadmap/S10.md#s10-an-application-sometimes-hangs-while-the-engine-starts-in-it)
 
 ## Library candidates
 

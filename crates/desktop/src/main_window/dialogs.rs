@@ -1,8 +1,14 @@
 //! The questions and explanations that need an answer before anything else goes on.
 
-use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::{App, Context, SharedString, WeakEntity, Window};
+use std::rc::Rc;
+
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _};
+use gpui_kit::{
+    AnyView, App, Context, InteractiveElement as _, ParentElement as _, SharedString, Styled as _,
+    WeakEntity, Window, div,
+};
 
 use super::{MainWindow, Problem, Request};
 use crate::jobs::{Job, Task};
@@ -60,6 +66,51 @@ fn confirm_uninstall(
                     .ok();
                 true
             })
+    });
+}
+
+/// Shows a form with Save and Cancel. `save` returns whether the form was in order; otherwise it stays
+/// open, and `error` says what is wrong.
+pub(super) fn open_form(
+    title: impl Into<SharedString>,
+    form: AnyView,
+    error: impl Fn(&App) -> Option<SharedString> + 'static,
+    save: impl Fn(&mut Window, &mut App) -> bool + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let (title, save) = (title.into(), Rc::new(save));
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let (on_enter, on_click) = (save.clone(), save.clone());
+        dialog
+            .title(title.clone())
+            .on_ok(move |_, window, cx| on_enter(window, cx))
+            .child(form.clone())
+            .footer(
+                DialogFooter::new()
+                    // Beside the buttons it is in sight wherever the form is scrolled to.
+                    .children(error(cx).map(|error| {
+                        div()
+                            .id("form-error")
+                            .flex_1()
+                            .text_sm()
+                            .text_color(cx.theme().danger)
+                            .child(error)
+                    }))
+                    .child(
+                        Button::new("cancel-form")
+                            .outline()
+                            .label("Cancel")
+                            .on_click(|_, window, cx| window.close_dialog(cx)),
+                    )
+                    .child(Button::new("save-form").primary().label("Save").on_click(
+                        move |_, window, cx| {
+                            if on_click(window, cx) {
+                                window.close_dialog(cx);
+                            }
+                        },
+                    )),
+            )
     });
 }
 

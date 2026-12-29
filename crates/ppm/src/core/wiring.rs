@@ -42,13 +42,14 @@ impl Provides {
 }
 
 /// Something applications of a profile offer each other: a [`CommandName`] or an [`OpenTarget`].
-pub trait Offer: Ord + Sized + 'static {
+pub trait Offer: Clone + Ord + 'static {
     /// Where a profile chooses who answers.
     const PLACE: &'static str;
 
     fn as_str(&self) -> &str;
     fn offered_by(app: &AppDefinition) -> impl Iterator<Item = &Self>;
     fn choices(wiring: &Use) -> &BTreeMap<Self, String>;
+    fn choices_mut(wiring: &mut Use) -> &mut BTreeMap<Self, String>;
 }
 
 impl Offer for CommandName {
@@ -65,6 +66,10 @@ impl Offer for CommandName {
     fn choices(wiring: &Use) -> &BTreeMap<Self, String> {
         &wiring.commands
     }
+
+    fn choices_mut(wiring: &mut Use) -> &mut BTreeMap<Self, String> {
+        &mut wiring.commands
+    }
 }
 
 impl Offer for OpenTarget {
@@ -80,6 +85,10 @@ impl Offer for OpenTarget {
 
     fn choices(wiring: &Use) -> &BTreeMap<Self, String> {
         &wiring.opens
+    }
+
+    fn choices_mut(wiring: &mut Use) -> &mut BTreeMap<Self, String> {
+        &mut wiring.opens
     }
 }
 
@@ -235,11 +244,20 @@ pub enum Target<'a> {
 }
 
 impl<'a> Target<'a> {
-    fn named(name: &'a str) -> Self {
+    /// As a profile names it in `use`.
+    pub fn named(name: &'a str) -> Self {
         match name {
             HOST => Self::Host,
             NONE => Self::Nobody,
             id => Self::App(id),
+        }
+    }
+
+    pub fn name(self) -> &'a str {
+        match self {
+            Self::Host => HOST,
+            Self::Nobody => NONE,
+            Self::App(id) => id,
         }
     }
 }
@@ -247,9 +265,20 @@ impl<'a> Target<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Binding<'a> {
     pub target: Target<'a>,
-    /// All applications that offer it, when the profile left the choice between several
-    /// to chance.
-    pub undecided: Vec<&'a str>,
+    /// The applications that offer it, by id.
+    pub offering: Vec<&'a str>,
+    /// Whether the profile says who answers.
+    is_decided: bool,
+}
+
+impl<'a> Binding<'a> {
+    /// All applications that offer it, when the profile left the choice between several to chance.
+    pub fn undecided(&self) -> &[&'a str] {
+        match self.is_decided || self.offering.len() < 2 {
+            true => &[],
+            false => &self.offering,
+        }
+    }
 }
 
 /// Who answers each command, or opens each link and file, that an application of the profile offers
@@ -288,27 +317,32 @@ impl Use {
     }
 
     fn bind<'a, T: Offer>(&'a self, offer: &T, offering: Vec<&'a str>) -> Binding<'a> {
-        let decided = |target| Binding {
-            target,
-            undecided: Vec::new(),
+        let preferred = || {
+            self.prefer
+                .iter()
+                .find(|name| *name == HOST || offering.contains(&name.as_str()))
+                .map(|name| Target::named(name))
         };
-        if let Some(chosen) = T::choices(self).get(offer) {
-            return decided(Target::named(chosen));
-        }
-        let preferred = self
-            .prefer
-            .iter()
-            .find(|name| *name == HOST || offering.contains(&name.as_str()));
-        if let Some(name) = preferred {
-            return decided(Target::named(name));
-        }
+        let decided = self.choice(offer).or_else(preferred);
         Binding {
-            target: Target::App(offering[0]),
-            undecided: match offering.len() {
-                1 => Vec::new(),
-                _ => offering,
-            },
+            target: decided.unwrap_or_else(|| Target::App(offering[0])),
+            is_decided: decided.is_some(),
+            offering,
         }
+    }
+
+    /// Who the profile names for this one.
+    pub fn choice<T: Offer>(&self, offer: &T) -> Option<Target<'_>> {
+        T::choices(self).get(offer).map(|name| Target::named(name))
+    }
+
+    /// Names who answers this one, or leaves it to what the applications offer.
+    pub fn choose<T: Offer>(&mut self, offer: &T, target: Option<String>) {
+        let choices = T::choices_mut(self);
+        match target {
+            Some(name) => choices.insert(offer.clone(), name),
+            None => choices.remove(offer),
+        };
     }
 
     /// Names that stand for nothing, given the applications of the profile.
@@ -384,7 +418,7 @@ mod tests {
             Target::Host => "the PC".to_string(),
             Target::Nobody => "nobody".to_string(),
         };
-        Some((target, binding.undecided.len()))
+        Some((target, binding.undecided().len()))
     }
 
     #[test]

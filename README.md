@@ -202,6 +202,8 @@ profile can choose differently:
 }
 ```
 
+The window shows and sets the same under *Commands and links* in the menu beside the search field.
+
 Links and files work the same way. With `"provides": { "opens": ["http", "https", ".pdf"] }` in the entry of
 Firefox, a link clicked in an application of `work` opens in the Firefox of `work`, whatever the PC's default
 browser is.

@@ -141,6 +141,10 @@ impl MainWindow {
                                 .on_click(on_window(&main_window, Self::edit_profile)),
                         )
                         .item(
+                            PopupMenuItem::new("Commands and links…")
+                                .on_click(on_window(&main_window, Self::choose_who_answers)),
+                        )
+                        .item(
                             PopupMenuItem::new("New profile…")
                                 .on_click(on_window(&main_window, Self::new_profile)),
                         )

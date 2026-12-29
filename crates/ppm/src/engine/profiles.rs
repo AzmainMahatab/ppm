@@ -10,6 +10,7 @@ use crate::core::app_list::AppList;
 use crate::core::config::AppManifests;
 use crate::core::layout::PortableLayout;
 use crate::core::profiles::{Badge, DEFAULT_PROFILE, Profile, ProfileId, Profiles};
+use crate::core::wiring::Use;
 use crate::engine::init::deploy_engines;
 use crate::engine::running::RunningApps;
 
@@ -118,6 +119,15 @@ pub fn save(root: &Path, id: Option<&ProfileId>, edit: &ProfileEdit) -> Result<P
     }
     profiles.write(root)?;
     Ok(id)
+}
+
+/// Sets who answers when an application of the profile `id` asks for a command, or opens a link or file.
+pub fn set_choices(root: &Path, id: &ProfileId, choices: &Use) -> Result<()> {
+    prepare(root)?;
+    let _lock = lock(root)?;
+    let mut profiles = Profiles::read(root)?;
+    profiles.select_mut(Some(id.as_str()))?.wiring = choices.clone();
+    profiles.write(root)
 }
 
 /// A folder left from an earlier profile counts as taken: its files are not the new one's.
