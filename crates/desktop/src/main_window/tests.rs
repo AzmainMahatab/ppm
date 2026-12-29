@@ -194,6 +194,9 @@ async fn each_profile_shows_its_own_applications(cx: &mut TestAppContext) {
     .await;
 
     act(cx, window, |window, cx| window.click("profile", cx));
+    // The second profile stands before the commands Edit and New.
+    act(cx, window, |window, cx| window.press("up", cx));
+    act(cx, window, |window, cx| window.press("up", cx));
     act(cx, window, |window, cx| window.press("up", cx));
     act(cx, window, |window, cx| window.press("enter", cx));
     cx.wait_for(window, PATIENCE, |window, _| {
@@ -224,4 +227,55 @@ async fn each_profile_shows_its_own_applications(cx: &mut TestAppContext) {
     assert_eq!(apps_of("work"), serde_json::json!(["beta"]));
     assert_eq!(apps_of("home"), serde_json::json!(["alpha", "beta"]));
     assert!(root.path().join("alpha.bat").is_file(), "it stays installed");
+}
+
+#[gpui_kit::test]
+async fn a_profile_is_created_from_the_window_and_becomes_the_default(cx: &mut TestAppContext) {
+    let root = portable_root(&["Alpha", "Beta"]);
+    let file = PortableLayout::new(root.path()).profiles();
+    let profiles = serde_json::json!({ "profiles": {"default": {"apps": ["alpha", "beta"]}}});
+    std::fs::write(&file, profiles.to_string()).expect("profiles");
+    let window = open_window(cx, root.path()).await;
+    cx.wait_for(window, PATIENCE, |window, _| {
+        window.try_find("open-beta").is_some()
+    })
+    .await;
+
+    act(cx, window, |window, cx| window.click("profile", cx));
+    // The last command of the menu.
+    act(cx, window, |window, cx| window.press("up", cx));
+    act(cx, window, |window, cx| window.press("enter", cx));
+    cx.wait_for(window, PATIENCE, |window, _| {
+        window.try_find("save-profile").is_some()
+    })
+    .await;
+
+    // Without a name it is not saved, and the form stays.
+    act(cx, window, |window, cx| window.click("save-profile", cx));
+    act(cx, window, |window, cx| {
+        assert!(window.try_find("save-profile").is_some());
+        window.input("At work", cx);
+    });
+    act(cx, window, |window, cx| window.click("Teal", cx));
+    act(cx, window, |window, cx| window.click("use-beta", cx));
+    act(cx, window, |window, cx| window.click("default-profile", cx));
+    act(cx, window, |window, cx| window.click("save-profile", cx));
+    cx.wait_for(window, PATIENCE, |window, _| {
+        window.try_find("open-alpha").is_none() && window.try_find("open-beta").is_some()
+    })
+    .await;
+
+    let read = std::fs::read_to_string(&file).expect("profiles");
+    let read: serde_json::Value = serde_json::from_str(&read).expect("JSON");
+    assert_eq!(
+        read,
+        serde_json::json!({ "default": "at-work", "profiles": {
+            "at-work": {"name": "At work", "badge": {"color": "#0d9488"}, "apps": ["beta"]},
+            "default": {"apps": ["alpha", "beta"]}
+        }})
+    );
+    assert!(
+        root.path().join("beta@default.bat").is_file(),
+        "the launchers follow the default"
+    );
 }

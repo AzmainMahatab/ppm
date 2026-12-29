@@ -50,7 +50,8 @@ The window starts in the default profile and can switch to another.
 `ppm-desktop.exe` covers daily use without a console:
 
 * **Profiles**: with several, a switch beside the search field chooses the one the window shows, opens applications in
-  and changes. It leaves the default profile as it is.
+  and changes. It leaves the default profile as it is. Its menu also creates a profile and changes one: its name, its
+  badge, its applications, and whether it is the default.
 * **My apps** shows every installed application of the profile with its own icon. A click opens it through the
   same isolation as `ppm run`; a console application opens in a terminal that stays open. A mark
   shows which applications are running in that profile. One that other profiles use too can be removed from this one alone.

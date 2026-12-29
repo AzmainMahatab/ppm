@@ -4,6 +4,7 @@ mod activity;
 mod add_apps;
 mod dialogs;
 mod my_apps;
+mod profile_form;
 mod setup;
 mod view;
 
@@ -22,8 +23,9 @@ use gpui_kit::{
 };
 use ppm::core::arch::CpuArch;
 use ppm::core::profiles::{Profile, ProfileId};
+use ppm::engine::profiles::ProfileEdit;
 use ppm::engine::running::RunningApps;
-use ppm::engine::{init, launcher};
+use ppm::engine::{init, launcher, profiles};
 use ppm::package::catalog::CatalogSource;
 use ppm::package::install::InstallStage;
 
@@ -153,6 +155,11 @@ enum Request {
         profile: Option<ProfileId>,
     },
     Run(Job),
+    /// Changes the profile `id`, or creates one.
+    SaveProfile {
+        id: Option<ProfileId>,
+        edit: ProfileEdit,
+    },
     CheckForUpdates,
     RefreshCatalog,
     SetUp,
@@ -389,6 +396,7 @@ impl MainWindow {
         match request {
             Request::Open { app_id, profile } => self.open(&app_id, profile, cx),
             Request::Run(job) => self.enqueue(job, window, cx),
+            Request::SaveProfile { id, edit } => self.save_profile(id, edit, window, cx),
             Request::CheckForUpdates => self.check_for_updates(window, cx),
             Request::RefreshCatalog => self.refresh_catalog(window, cx),
             Request::SetUp => self.set_up(window, cx),
@@ -649,6 +657,53 @@ impl MainWindow {
             }
             None => window.remove_window(),
         }
+    }
+}
+
+/// Changing the profiles.
+impl MainWindow {
+    /// Saves a profile and shows it.
+    fn save_profile(
+        &mut self,
+        id: Option<ProfileId>,
+        edit: ProfileEdit,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let Some(library) = self.library() else {
+            return;
+        };
+        let (root, list) = (self.root.clone(), library.list.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            let saved = cx
+                .background_spawn({
+                    let (id, edit) = (id.clone(), edit.clone());
+                    async move {
+                        let saved = profiles::save(&root, id.as_ref(), &edit)?;
+                        // Another default changes the names of the launchers.
+                        launcher::generate_launchers(&root, &list.manifests)?;
+                        anyhow::Ok(saved)
+                    }
+                })
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                match saved {
+                    Ok(saved) => this.switch_profile(saved, cx),
+                    Err(error) => {
+                        tracing::error!("The profile '{}' was not saved: {error:#}", edit.name);
+                        this.report(
+                            format!("The profile {} was not saved", edit.name),
+                            format!("{error:#}"),
+                            Request::SaveProfile { id, edit },
+                        );
+                    }
+                }
+                this.reload(window, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 }
 

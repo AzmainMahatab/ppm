@@ -120,7 +120,7 @@
   - [x] R66b Links and file types within a profile — declared URL schemes and extensions open with the profile's applications, honoring `use.opens`, `use.prefer` and `use.fallback`. [details](docs/roadmap/R66.md#r66b-links-and-file-types-within-a-profile)
   - [~] R66c Profile and wiring controls in the window — `ppm-desktop` switches profiles, edits a profile's enabled apps and badge, and views or overrides its command and open handlers. [details](docs/roadmap/R66.md#r66c-profile-and-wiring-controls-in-the-window)
     - [x] R66c1 Work in a chosen profile — the window switches between profiles; opening, adding and removing apps happen in the one shown. [details](docs/roadmap/R66.md#r66c1-work-in-a-chosen-profile)
-    - [ ] R66c2 Manage profiles — the window creates a profile, changes its name, badge and apps, and makes it the default. [details](docs/roadmap/R66.md#r66c2-manage-profiles)
+    - [x] R66c2 Manage profiles — the window creates a profile, changes its name, badge and apps, and makes it the default. [details](docs/roadmap/R66.md#r66c2-manage-profiles)
     - [ ] R66c3 Choose who answers — the window shows who answers each command and opens each link and file, marks what was left to chance, and lets the user choose. [details](docs/roadmap/R66.md#r66c3-choose-who-answers)
 
 ## Desktop application

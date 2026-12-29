@@ -187,6 +187,8 @@ its own settings, sign-ins and files under `Profiles/<id>/`:
 }
 ```
 
+The window creates and changes profiles too, from the menu beside the search field.
+
 Applications of a profile find each other's commands. With a portable Git in `work`, `git` in a shell in
 `work` starts it; `personal` does not see it, and starts the Git of the PC if there is one. An entry in `apps.json`
 says what an application offers, for example `"provides": { "commands": { "git": "cmd/git.exe" } }`, and a

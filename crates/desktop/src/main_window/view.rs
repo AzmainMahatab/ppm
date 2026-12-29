@@ -10,8 +10,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, SharedString, Styled as _, Window, div, px,
+    Anchor, AnyElement, App, ClickEvent, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, WeakEntity, Window, div, px,
 };
 
 use ppm::core::profiles::ProfileId;
@@ -20,6 +20,18 @@ use super::{FocusSearch, LibraryState, MainWindow, Page, ShowAddApps, ShowMyApps
 
 /// The most a profile's name takes from the header. Why 200: about 25 characters, more than a name needs.
 const PROFILE_WIDTH: f32 = 200.;
+
+/// A menu's command that does `action` with the window's state.
+fn on_window(
+    main_window: &WeakEntity<MainWindow>,
+    action: impl Fn(&mut MainWindow, &mut Window, &mut Context<'_, MainWindow>) + 'static,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let main_window = main_window.clone();
+    move |_, window, cx| {
+        // An error means the window has closed.
+        main_window.update(cx, |this, cx| action(this, window, cx)).ok();
+    }
+}
 
 impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -88,13 +100,12 @@ impl MainWindow {
             )
     }
 
-    /// The profile the pages are about. With only one there is nothing to choose.
+    /// The profile the pages are about, and what can be done with profiles. With only one there is
+    /// nothing to choose, and its name says nothing.
     fn render_profile_switch(&self, cx: &mut Context<'_, Self>) -> Option<impl IntoElement + use<>> {
         let profiles = &self.library()?.profiles.as_ref()?.profiles;
         let (current, profile) = self.profile()?;
-        if profiles.len() < 2 {
-            return None;
-        }
+        let is_only_one = profiles.len() < 2;
         let name = SharedString::from(profile.shown_name(current).to_string());
         let choices: Vec<(ProfileId, SharedString, bool)> = profiles
             .iter()
@@ -109,21 +120,30 @@ impl MainWindow {
                 .outline()
                 .accessibility_label(format!("Profile: {name}"))
                 .max_w(px(PROFILE_WIDTH))
-                .child(div().min_w_0().truncate().child(name))
+                .when(!is_only_one, |button| {
+                    button.child(div().min_w_0().truncate().child(name))
+                })
                 .icon(IconName::CircleUser)
-                .dropdown_caret(true)
+                // A button with nothing but an icon has no room for it.
+                .dropdown_caret(!is_only_one)
                 .dropdown_menu_with_anchor(Anchor::TopRight, move |popup, _, _| {
-                    choices.iter().fold(popup, |popup, (id, name, is_current)| {
-                        let (id, main_window) = (id.clone(), main_window.clone());
-                        popup.item(PopupMenuItem::new(name.clone()).checked(*is_current).on_click(
-                            move |_, _, cx| {
-                                // An error means the window has closed.
-                                main_window
-                                    .update(cx, |this, cx| this.switch_profile(id.clone(), cx))
-                                    .ok();
-                            },
-                        ))
-                    })
+                    let popup = choices.iter().fold(popup, |popup, (id, name, is_current)| {
+                        let id = id.clone();
+                        let item = PopupMenuItem::new(name.clone()).checked(*is_current);
+                        popup.item(item.on_click(on_window(&main_window, move |this, _, cx| {
+                            this.switch_profile(id.clone(), cx);
+                        })))
+                    });
+                    popup
+                        .separator()
+                        .item(
+                            PopupMenuItem::new("Edit profile…")
+                                .on_click(on_window(&main_window, Self::edit_profile)),
+                        )
+                        .item(
+                            PopupMenuItem::new("New profile…")
+                                .on_click(on_window(&main_window, Self::new_profile)),
+                        )
                 }),
         )
     }

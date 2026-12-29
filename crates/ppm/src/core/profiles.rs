@@ -33,6 +33,34 @@ impl ProfileId {
     }
 }
 
+impl ProfileId {
+    // Why 32: enough to recognize the name, and it leaves room for the paths below the folder.
+    const DERIVED_LENGTH: usize = 32;
+
+    /// The id for a new profile the user calls `name`, one that `is_free`.
+    ///
+    /// # Ex
+    /// `At work` -> `at-work`, or `at-work-2` where that is taken; `কাজ` -> `profile`
+    pub fn for_name(name: &str, is_free: impl Fn(&Self) -> bool) -> Self {
+        let words: Vec<String> = name
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_ascii_lowercase)
+            .collect();
+        let mut base = words.join("-");
+        base.truncate(Self::DERIVED_LENGTH);
+        if base.is_empty() {
+            base = "profile".to_string();
+        }
+        std::iter::once(base.clone())
+            .chain((2_u32..).map(|number| format!("{base}-{number}")))
+            // Ex: `con` cannot name a folder, `con-2` can.
+            .filter_map(|id| Self::try_from(id).ok())
+            .find(is_free)
+            .expect("invariant: there are more numbers than profiles")
+    }
+}
+
 impl TryFrom<String> for ProfileId {
     type Error = anyhow::Error;
 
@@ -165,6 +193,12 @@ impl TryFrom<String> for BadgeColor {
 }
 
 impl BadgeColor {
+    /// The colour as `0xrrggbb`.
+    pub fn as_number(&self) -> u32 {
+        let [red, green, blue] = self.rgb();
+        u32::from_be_bytes([0, red, green, blue])
+    }
+
     fn rgb(&self) -> [u8; 3] {
         color_of(&self.0[1..]).expect("invariant: checked when the colour was read")
     }
@@ -394,6 +428,18 @@ mod tests {
         fs::create_dir_all(path.parent().expect(".ppm")).expect(".ppm");
         fs::write(&path, content.to_string()).expect("profiles.json");
         Profiles::read(root.path())
+    }
+
+    #[test]
+    fn a_new_profile_gets_an_id_from_its_name_that_is_free_and_can_name_a_folder() {
+        let id = |name: &str, taken: &[&str]| {
+            ProfileId::for_name(name, |id| !taken.contains(&id.as_str())).to_string()
+        };
+        assert_eq!(id("At work!", &[]), "at-work");
+        assert_eq!(id("At work", &["at-work", "at-work-2"]), "at-work-3");
+        assert_eq!(id("কাজ", &[]), "profile");
+        assert_eq!(id("..", &[]), "profile");
+        assert_eq!(id("NUL", &[]), "nul-2", "Windows reserves the name");
     }
 
     #[test]

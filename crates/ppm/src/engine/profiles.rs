@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use crate::core::app_list::AppList;
 use crate::core::config::AppManifests;
 use crate::core::layout::PortableLayout;
-use crate::core::profiles::{DEFAULT_PROFILE, Profiles};
+use crate::core::profiles::{Badge, DEFAULT_PROFILE, Profile, ProfileId, Profiles};
 use crate::engine::init::deploy_engines;
 use crate::engine::running::RunningApps;
 
@@ -80,6 +80,56 @@ pub fn disable(root: &Path, chosen: Option<&str>, app_id: &str) -> Result<()> {
         true => profiles.write(root),
         false => Ok(()),
     }
+}
+
+/// What the user sets for a profile. The applications are named as changes, so that one the user
+/// was not shown stays as it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileEdit {
+    pub name: String,
+    pub badge: Option<Badge>,
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+    /// Makes it the default one. `false` leaves the default as it is.
+    pub is_default: bool,
+}
+
+/// Changes the profile `id`, or creates one, and returns its id.
+pub fn save(root: &Path, id: Option<&ProfileId>, edit: &ProfileEdit) -> Result<ProfileId> {
+    prepare(root)?;
+    let _lock = lock(root)?;
+    let mut profiles = Profiles::read(root)?;
+    let id = match id {
+        Some(id) => profiles.select(Some(id.as_str()))?.0.clone(),
+        None => new_id(root, &profiles, &edit.name),
+    };
+    let profile: &mut Profile = profiles.profiles.entry(id.clone()).or_default();
+    // The id is shown where there is no name, so such a profile keeps having none.
+    profile.name = (edit.name != id.as_str()).then(|| edit.name.clone());
+    profile.badge = edit.badge.clone();
+    profile.apps.retain(|app_id| !edit.removed.contains(app_id));
+    for app_id in &edit.added {
+        if !profile.uses(app_id) {
+            profile.apps.push(app_id.clone());
+        }
+    }
+    if edit.is_default {
+        profiles.default = Some(id.clone());
+    }
+    profiles.write(root)?;
+    Ok(id)
+}
+
+/// A folder left from an earlier profile counts as taken: its files are not the new one's.
+fn new_id(root: &Path, profiles: &Profiles, name: &str) -> ProfileId {
+    let layout = PortableLayout::new(root);
+    ProfileId::for_name(name, |id| {
+        let is_used = profiles
+            .profiles
+            .keys()
+            .any(|used| used.as_str().eq_ignore_ascii_case(id.as_str()));
+        !is_used && !layout.profiles_dir().join(id.as_str()).exists()
+    })
 }
 
 /// Held while the profiles are changed. Windows releases it when the program ends.
@@ -362,5 +412,43 @@ mod tests {
         assert_eq!(users(root), ["default", "other"]);
         disable(root, None, "editor").expect("disable");
         assert!(users(root).is_empty());
+    }
+
+    #[test]
+    fn a_profile_is_created_and_changed_without_losing_what_was_not_asked_about() {
+        let root = single_profile_root();
+        let root = root.path();
+        write(
+            root,
+            ".ppm/profiles.json",
+            r#"{"profiles": {"default": {"apps": ["elsewhere", "editor"], "env": {"A": "1"}}}}"#,
+        );
+        write(root, "Profiles/work/Home/old.txt", "of an earlier profile");
+        let edit = |name: &str, added: &[&str], removed: &[&str], is_default| ProfileEdit {
+            name: name.to_string(),
+            badge: None,
+            added: added.iter().map(ToString::to_string).collect(),
+            removed: removed.iter().map(ToString::to_string).collect(),
+            is_default,
+        };
+
+        let work = save(root, None, &edit("Work", &["editor"], &[], true)).expect("create");
+        let default = ProfileId::try_from("default".to_string()).expect("id");
+        save(root, Some(&default), &edit("default", &[], &["editor"], false)).expect("change");
+
+        assert_eq!(
+            work.as_str(),
+            "work-2",
+            "the folder 'work' holds another profile's files"
+        );
+        let written: serde_json::Value =
+            serde_json::from_str(&text(root, ".ppm/profiles.json")).expect("JSON");
+        assert_eq!(
+            written,
+            serde_json::json!({ "default": "work-2", "profiles": {
+                "default": {"apps": ["elsewhere"], "env": {"A": "1"}},
+                "work-2": {"name": "Work", "apps": ["editor"]}
+            }})
+        );
     }
 }
