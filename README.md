@@ -206,7 +206,7 @@ The window shows and sets the same under *Commands and links* in the menu beside
 
 Links and files work the same way. With `"provides": { "opens": ["http", "https", ".pdf"] }` in the entry of
 Firefox, a link clicked in an application of `work` opens in the Firefox of `work`, whatever the PC's default
-browser is.
+browser is. Links of its own that an application registers when it starts, such as `vscode:`, need no entry.
 
 `ppm run -p personal firefox`, or the launcher `firefox@personal.bat`, starts an application in another profile
 than the default one, also while it runs in that one.

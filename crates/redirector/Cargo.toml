@@ -27,6 +27,7 @@ crate-type = ["cdylib"]
 injection = { path = "../injection" }
 portable-profile = { path = "../profile" }
 command-shim = { path = "../command-shim" }
+registry-overlay = { path = "../registry-overlay" }
 windows-sys = { workspace = true, features = [
     "Wdk_Foundation",
     "Wdk_System_Registry",

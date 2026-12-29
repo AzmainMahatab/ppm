@@ -43,6 +43,11 @@ impl ProfileFolder {
         self.0.join("system")
     }
 
+    /// What the applications wrote to the registry.
+    pub fn registry_journal(&self) -> PathBuf {
+        self.system().join("registry.jsonl")
+    }
+
     /// The commands the profile's applications offer each other.
     pub fn commands(&self) -> PathBuf {
         self.system().join("bin")

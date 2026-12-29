@@ -297,6 +297,28 @@ async fn the_user_chooses_who_answers_a_command_that_two_applications_offer(cx: 
     std::fs::write(layout.own_apps(), entries.to_string()).expect("entries");
     let profiles = serde_json::json!({ "profiles": {"default": {"apps": ["alpha", "beta"]}}});
     std::fs::write(layout.profiles(), profiles.to_string()).expect("profiles");
+    // Beta registered a link of its own when it ran, under another drive letter.
+    let registered = [
+        (r"HKCU\Software\Classes\beta-link", "URL Protocol", ""),
+        (
+            r"HKCU\Software\Classes\beta-link\shell\open\command",
+            "",
+            r#""Q:\Apps\x64\Beta\app.exe" "%1""#,
+        ),
+    ]
+    .map(|(key, name, value)| {
+        let data: String = value
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let record =
+            serde_json::json!({"op": "set_value", "key": key, "name": name, "val_type": 1, "data_hex": data});
+        format!("{record}\n")
+    });
+    let journal = layout.profile("default").registry_journal();
+    std::fs::create_dir_all(journal.parent().expect("a folder")).expect("folder");
+    std::fs::write(journal, registered.concat()).expect("registry");
     let window = open_window(cx, root.path()).await;
     cx.wait_for(window, PATIENCE, |window, _| {
         window.try_find("open-beta").is_some()
@@ -309,7 +331,7 @@ async fn the_user_chooses_who_answers_a_command_that_two_applications_offer(cx: 
     act(cx, window, |window, cx| window.press("up", cx));
     act(cx, window, |window, cx| window.press("enter", cx));
     cx.wait_for(window, PATIENCE, |window, _| {
-        window.try_find("answer-tool").is_some()
+        window.try_find("answer-tool").is_some() && window.try_find("answer-beta-link").is_some()
     })
     .await;
     // The last entry of the menu: Beta is preferred wherever both offer something.

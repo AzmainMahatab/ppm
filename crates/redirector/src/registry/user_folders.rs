@@ -20,9 +20,9 @@ use windows_sys::Win32::System::Registry::{
 };
 
 use super::hooks::asking_host;
-use super::store::{SerializedKey, SerializedValue, normalize_key, normalize_val_name};
 use crate::shell::folders;
 use crate::winstr::{path_to_wide, to_wide};
+use registry_overlay::{SerializedKey, SerializedValue, normalize_key, normalize_val_name};
 
 /// Folder paths that begin with the profile's variable. Ex: `%USERPROFILE%\AppData\Roaming`
 const USER_SHELL_FOLDERS: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders";

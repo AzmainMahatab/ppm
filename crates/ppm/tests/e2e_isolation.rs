@@ -585,11 +585,14 @@ fn applications_find_the_commands_of_their_own_profile() {
             "caller": entry(serde_json::json!({ "target_dir": "Caller", "executable": "caller.exe" })),
             "tool": entry(serde_json::json!({
                 "target_dir": "Tool", "env": { "TOOL_DATA": "{home}/Tool" },
-                "provides": { "commands": { "peer": "tool.exe" } }
+                "provides": { "commands": { "peer": "tool.exe", "script": "bin/tool.cmd" } }
             }))
         } })
         .to_string(),
     );
+    let scripts = env.root().join(r"Apps\x64\Tool\bin");
+    fs::create_dir(&scripts).expect("the publisher's folder");
+    fs::write(scripts.join("tool.cmd"), "@\"%~dp0..\\tool.exe\" %*\r\n").expect("the publisher's script");
     let with_tool = serde_json::json!(["caller", "tool"]);
     env.write_profiles(&serde_json::json!({
         "default": "work",
@@ -619,6 +622,17 @@ fn applications_find_the_commands_of_their_own_profile() {
         let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
         (output.status.code(), text(&output.stdout), text(&output.stderr))
     };
+
+    // Regression: of several first starts in the same moment, some failed on each other's files.
+    std::thread::scope(|scope| {
+        let starts: Vec<_> = (0..8)
+            .map(|_| scope.spawn(|| call_peer("work", &["--echo-args"])))
+            .collect();
+        for start in starts {
+            let (code, _, errors) = start.join().expect("a start");
+            assert_eq!((code, errors.as_str()), (Some(0), ""));
+        }
+    });
 
     let odd = ["a b", r#"quote"d"#, r"end\", ""];
     let (code, said, _) = call_peer("work", &[&["--echo-args"], &odd[..]].concat());
@@ -650,6 +664,27 @@ fn applications_find_the_commands_of_their_own_profile() {
         );
     }
 
+    // The command `script`, called in quotes as PowerShell does.
+    let call_script = |arguments: &str| {
+        let command = env.root().join("script.cmd");
+        fs::write(&command, format!("@\"script\" {arguments}\r\n")).expect("a caller's script");
+        let command = command.to_str().expect("a temporary folder with a Unicode name");
+        let (code, said, errors) = call_peer("work", &["--run", "cmd", "/c", command]);
+        assert!(errors.is_empty(), "{errors}");
+        (code, said.trim_end().to_string())
+    };
+    assert_eq!(
+        call_script(r#"--run cmd /c "echo %%PPM_APP_NAME%% %%TOOL_DATA%%& exit 7""#),
+        (
+            Some(7),
+            format!("tool {}/Tool", env.profile("work").join("Home").display())
+        )
+    );
+    let (code, said) = call_script(r#"--echo-args "a b" "100%% ^ & x" --c="d e""#);
+    assert_eq!(code, Some(0));
+    let received = format!("{:?}", ["--echo-args", "a b", "100% ^ & x", "--c=d e"]);
+    assert!(said.contains(&received), "{said}");
+
     let (code, _, errors) = call_peer("off", &show);
     assert_eq!(code, Some(127), "{errors}");
     assert!(
@@ -677,7 +712,9 @@ fn applications_open_links_and_files_with_the_ones_of_their_profile() {
     };
     let mut reader = entry("Reader", "reader.exe");
     reader["default_args"] = serde_json::json!(["--note", "{home}/opened.txt", "two words"]);
-    reader["provides"] = serde_json::json!({ "opens": ["ppm-test", ".html"] });
+    reader["provides"] = serde_json::json!({ "opens": {
+        "ppm-test": ["{target}"], ".html": ["{target}"], "ppm-given": ["--url={target}", "last"]
+    } });
     env.write_manifest(
         &serde_json::json!({ "apps": { "caller": entry("Caller", "caller.exe"), "reader": reader } })
             .to_string(),
@@ -707,6 +744,18 @@ fn applications_open_links_and_files_with_the_ones_of_their_profile() {
     let page = page.to_str().expect("a temporary folder with a Unicode name");
     let noted = env.profile("work").join("Home").join("opened.txt");
 
+    let opens = |function: &str, code: i32, target: &str, received: &[&str]| {
+        let said = call("work", &["--open", function, target]);
+        assert_eq!(said, format!("[OPENED] Ok({code})"), "{function} {target}");
+        // Two of the functions do not tell which program they started, so nothing else can be waited for.
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while !noted.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let note = fs::read_to_string(&noted).expect("the reader was started");
+        fs::remove_file(&noted).expect("the note can be removed");
+        assert_eq!(note, format!("reader {received:?}"), "{function} {target}");
+    };
     for (function, code) in [
         ("ShellExecuteExW", 7),
         ("ShellExecuteExA", 7),
@@ -714,23 +763,34 @@ fn applications_open_links_and_files_with_the_ones_of_their_profile() {
         ("ShellExecuteA", 0),
     ] {
         for target in ["ppm-test:a b?c=\u{22}d", page] {
-            let said = call("work", &["--open", function, target]);
-            assert_eq!(said, format!("[OPENED] Ok({code})"), "{function} {target}");
-            // Two of the functions do not tell which program they started, so nothing else can be waited for.
-            let deadline = std::time::Instant::now() + Duration::from_secs(20);
-            while !noted.exists() && std::time::Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            let note = fs::read_to_string(&noted).expect("the reader was started");
-            fs::remove_file(&noted).expect("the note can be removed");
             let received = target.replace('"', "%22");
-            assert_eq!(
-                note,
-                format!("reader {:?}", ["two words", received.as_str()]),
-                "{function}"
-            );
+            opens(function, code, target, &["two words", &received]);
         }
     }
+    opens(
+        "ShellExecuteExW",
+        7,
+        "ppm-given:a b",
+        &["two words", "--url=ppm-given:a b", "last"],
+    );
+
+    // What an application registers itself counts from the next start on.
+    let class = r"HKCU\Software\Classes\ppm-own";
+    let program = env.root().join(r"Apps\x64\Reader\reader.exe");
+    let command = format!("\"{}\" --own -- \"%1\"", program.display());
+    let open = format!(r"{class}\shell\open\command");
+    for value in [
+        &[class, "/v", "URL Protocol", "/d", "", "/f"][..],
+        &[&open, "/ve", "/d", &command, "/f"],
+    ] {
+        call("work", &[&["--run", "reg", "add"], value].concat());
+    }
+    opens(
+        "ShellExecuteExW",
+        7,
+        "ppm-own:a b",
+        &["two words", "--own", "--", "ppm-own:a b"],
+    );
 
     // ERROR_NO_ASSOCIATION, from the function and as an HRESULT.
     for target in ["ppm-test:a", page] {

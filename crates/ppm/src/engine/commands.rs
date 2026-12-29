@@ -1,41 +1,56 @@
 //! The commands of a profile: a folder at the front of `PATH` with one small program per command.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use command_shim::{Action, CommandTable, OPEN_TABLE_FILE, OpenTable, TABLE_FILE};
 use serde::de::DeserializeOwned;
 
-use crate::core::app_list::replace_json;
+use crate::core::app_list::{replace_file, replace_json};
 use crate::core::wiring::Fallback;
+use crate::engine::scripts::Script;
 use crate::package::pe_info::is_console_executable;
 
 /// The program that stands under each command's name. Built with the console subsystem.
 const SHIM: &[u8] = include_bytes!(env!("CARGO_BIN_FILE_COMMAND_SHIM_command-shim"));
 
-/// Makes the commands in `folder` those of `table`.
+/// The scripts among the commands of a profile, by name.
+pub(super) type Scripts = BTreeMap<String, Script>;
+
+/// Makes the commands in `folder` those of `table` and `scripts`.
 ///
 /// Applications of the profile may be running and using them, so only what differs is touched.
-pub(super) fn write_commands(folder: &Path, table: &CommandTable) -> Result<()> {
+pub(super) fn write_commands(folder: &Path, table: &CommandTable, scripts: &Scripts) -> Result<()> {
     fs::create_dir_all(folder).with_context(|| format!("Failed to create '{}'", folder.display()))?;
     let table_file = folder.join(TABLE_FILE);
     if read_table::<CommandTable>(&table_file)?.as_ref() != Some(table) {
         replace_json(&table_file, table)?;
     }
+    let mut wanted: BTreeSet<String> = [TABLE_FILE, OPEN_TABLE_FILE].map(String::from).into();
+    let mut write = |name: String, content: &[u8]| {
+        let written = write_file(&folder.join(&name), content);
+        wanted.insert(name);
+        written
+    };
     for (name, action) in &table.0 {
-        write_shim(&folder.join(format!("{name}.exe")), action)?;
+        write(format!("{name}.exe"), &shim(action)?)?;
     }
-    remove_others(folder, table)
+    for (name, script) in scripts {
+        write(format!("{name}.cmd"), script.batch.as_bytes())?;
+        if let Some(shell) = &script.shell {
+            write(name.clone(), shell.as_bytes())?;
+        }
+    }
+    remove_others(folder, &wanted)
 }
 
 /// Makes what opens links and files that of `table`; `programs` has a command for each application
 /// `table` starts.
 pub(super) fn write_openers(folder: &Path, table: &OpenTable, programs: &CommandTable) -> Result<()> {
-    write_commands(folder, programs)?;
+    write_commands(folder, programs, &Scripts::new())?;
     let table_file = folder.join(OPEN_TABLE_FILE);
     if read_table::<OpenTable>(&table_file)?.as_ref() != Some(table) {
         replace_json(&table_file, table)?;
@@ -56,43 +71,35 @@ fn read_if_there(file: &Path) -> Result<Option<Vec<u8>>> {
     }
 }
 
-fn write_shim(file: &Path, action: &Action) -> Result<()> {
-    let shim = match action {
+fn shim(action: &Action) -> Result<Vec<u8>> {
+    Ok(match action {
         Action::Start { program, .. } if !is_console_executable(program)? => for_a_windowed_program(SHIM),
         _ => SHIM.to_vec(),
-    };
-    if read_if_there(file)?.is_some_and(|found| found == shim) {
+    })
+}
+
+fn write_file(file: &Path, content: &[u8]) -> Result<()> {
+    if read_if_there(file)?.is_some_and(|found| found == content) {
         return Ok(());
     }
-    let replace = || -> Result<()> {
-        let folder = file.parent().expect("invariant: the file lies in a folder");
-        let mut new = tempfile::NamedTempFile::new_in(folder)?;
-        new.write_all(&shim)?;
-        new.persist(file)?;
-        Ok(())
-    };
-    match replace() {
+    match replace_file(file, content) {
         // Windows does not replace a program that runs. The one there reads the same table.
         Err(error) if file.is_file() => {
             tracing::warn!("'{}' is in use and was not renewed: {error:#}", file.display());
             Ok(())
         }
-        result => result.with_context(|| format!("Failed to write '{}'", file.display())),
+        result => result,
     }
 }
 
-fn remove_others(folder: &Path, table: &CommandTable) -> Result<()> {
+fn remove_others(folder: &Path, wanted: &BTreeSet<String>) -> Result<()> {
     let entries = fs::read_dir(folder).with_context(|| format!("Failed to read '{}'", folder.display()))?;
     for entry in entries {
         let file = entry?.path();
-        let is_command = file.extension().is_some_and(|extension| extension == "exe");
         let is_wanted = file
-            .file_stem()
-            .is_some_and(|name| table.0.contains_key(&*name.to_string_lossy()));
-        if is_command
-            && !is_wanted
-            && let Err(error) = fs::remove_file(&file)
-        {
+            .file_name()
+            .is_some_and(|name| wanted.contains(&*name.to_string_lossy()));
+        if !is_wanted && let Err(error) = fs::remove_file(&file) {
             tracing::warn!("'{}' is no longer a command but in use: {error}", file.display());
         }
     }
@@ -221,20 +228,31 @@ mod tests {
             ("tool", starting(&console)),
             ("off", refused),
         ]);
-        write_commands(&folder, &first).expect("commands");
+        write_commands(&folder, &first, &Scripts::new()).expect("commands");
         let is_console = |name: &str| is_console_executable(&folder.join(name)).expect("a program");
         assert_eq!(
             ["view.exe", "tool.exe", "off.exe"].map(is_console),
             [false, true, true]
         );
 
-        write_commands(&folder, &table(&[("tool", starting(&console))])).expect("commands");
-        let mut left: Vec<OsString> = fs::read_dir(&folder)
-            .expect("folder")
-            .map(|entry| entry.expect("entry").file_name())
-            .collect();
-        left.sort();
-        assert_eq!(left, [TABLE_FILE, "tool.exe"]);
+        let files = || {
+            let mut names: Vec<OsString> = fs::read_dir(&folder)
+                .expect("folder")
+                .map(|entry| entry.expect("entry").file_name())
+                .collect();
+            names.sort();
+            names
+        };
+        let script = Script {
+            batch: "batch".to_string(),
+            shell: Some("shell".to_string()),
+        };
+        let scripts = [("view".to_string(), script)].into();
+        write_commands(&folder, &table(&[("tool", starting(&console))]), &scripts).expect("commands");
+        assert_eq!(files(), [TABLE_FILE, "tool.exe", "view", "view.cmd"]);
+
+        write_commands(&folder, &first, &Scripts::new()).expect("commands");
+        assert_eq!(files(), [TABLE_FILE, "off.exe", "tool.exe", "view.exe"]);
     }
 
     #[test]

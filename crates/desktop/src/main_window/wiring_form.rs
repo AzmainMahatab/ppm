@@ -11,7 +11,9 @@ use gpui_kit::{
     Styled as _, WeakEntity, Window, div,
 };
 use ppm::core::config::AppManifests;
+use ppm::core::layout::PortableLayout;
 use ppm::core::profiles::{Profile, ProfileId};
+use ppm::core::registered::with_registered_links;
 use ppm::core::wiring::{Binding, CommandName, Fallback, Offer, OpenTarget, Target, bindings};
 
 use super::{MainWindow, Request, dialogs};
@@ -44,6 +46,19 @@ impl MainWindow {
         manifests
             .apps
             .retain(|_, app| app.installed_arch_for(&self.root, self.host).is_some());
+        let folder = PortableLayout::new(&self.root).profile(id.as_str());
+        let manifests = match with_registered_links(manifests, &folder) {
+            Ok(manifests) => manifests,
+            Err(error) => {
+                self.report(
+                    "Commands and links cannot be shown",
+                    format!("{error:#}"),
+                    Request::ChooseWhoAnswers,
+                );
+                cx.notify();
+                return;
+            }
+        };
         let form = WiringForm {
             id: id.clone(),
             profile: profile.clone(),

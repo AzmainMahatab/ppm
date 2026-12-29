@@ -11,13 +11,14 @@ pub(crate) fn run(root: &Path) -> anyhow::Result<()> {
     // surfaces a dependency cycle, which would otherwise only fail at install time.
     resolve_install_order(&list.manifests, EVERY_APP)?;
     // A root that no application was started in yet may have no profiles.
-    if PortableLayout::new(root).profiles().is_file() {
+    let layout = PortableLayout::new(root);
+    if layout.profiles().is_file() {
         let profiles = Profiles::read(root)?;
-        let problems = profiles.problems(&list);
+        let problems = profiles.problems(&list, &layout)?;
         if !problems.is_empty() {
             anyhow::bail!("Invalid .ppm/profiles.json:\n  - {}", problems.join("\n  - "));
         }
-        for hint in profiles.undecided(&list) {
+        for hint in profiles.undecided(&list, &layout)? {
             tracing::warn!("{hint}");
         }
     }

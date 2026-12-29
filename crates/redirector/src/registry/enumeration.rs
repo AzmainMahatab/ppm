@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 use crate::locks::{LazyLock, Mutex};
 
-use crate::registry::store::{OverlayKeyView, normalize_val_name, normalized_segment};
+use crate::registry::store::OverlayKeyView;
+use registry_overlay::{normalize_val_name, normalized_segment};
 
 /// Which side of the boundary an enumerated value's data must come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

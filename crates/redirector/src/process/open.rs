@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicPtr;
 
-use command_shim::{Handler, OPEN_TABLE_FILE, OpenTable};
+use command_shim::{Handler, OPEN_TABLE_FILE, OpenTable, opening};
 use portable_profile::ProfileFolder;
 use windows_sys::Win32::Foundation::{ERROR_NO_ASSOCIATION, ERROR_SUCCESS, S_FALSE, S_OK};
 use windows_sys::Win32::Storage::Packaging::Appx::{GetPackagePathByFullName, GetPackagesByPackageFamily};
@@ -67,9 +67,7 @@ pub(super) fn decide(verb: &str, file: &str, directory: &str) -> Opening {
     match table.targets.get(&document.target) {
         Some(Handler::Start { program, arguments }) => Opening::Start(Start {
             program: program.to_string_lossy().into_owned(),
-            parameters: format!("{arguments} {}", quoted(&document.name))
-                .trim_start()
-                .to_string(),
+            parameters: opening(arguments, &without_quotes(&document.name)),
         }),
         Some(Handler::Host) => Opening::AsAsked,
         Some(Handler::Refuse(reason)) => {
@@ -156,15 +154,13 @@ fn path_of_link(link: &str) -> Option<PathBuf> {
     (result == S_OK).then(|| PathBuf::from(String::from_utf16_lossy(&path[..length as usize])))
 }
 
-/// `name` as one argument of a command line.
+/// `name` with its quotes encoded.
 ///
-/// # Why a quote is encoded
-/// Only a link can have one. It may come from anywhere, and what follows the quote would be further
-/// arguments of the program. A `\` before the closing quote would take the quote's meaning away.
-fn quoted(name: &str) -> String {
-    let name = name.replace('"', "%22");
-    let trailing = name.len() - name.trim_end_matches('\\').len();
-    format!("\"{name}{}\"", "\\".repeat(trailing))
+/// # Why
+/// Only a link can have one. It may come from anywhere, and a program that reads its command line by
+/// rules of its own could take what follows the quote for further arguments.
+fn without_quotes(name: &str) -> String {
+    name.replace('"', "%22")
 }
 
 /// Whether Windows would open `target` with a program that is neither its own nor in the root.
@@ -286,8 +282,7 @@ unsafe extern "system" fn hook_assoc_query_string_w(
                     let program = program.to_string_lossy();
                     let text = match wanted {
                         ASSOCSTR_EXECUTABLE => program.into_owned(),
-                        _ if arguments.is_empty() => format!("\"{program}\" \"%1\""),
-                        _ => format!("\"{program}\" {arguments} \"%1\""),
+                        _ => format!("\"{program}\" {}", opening(&arguments, "%1")),
                     };
                     return give(&text, answer, length);
                 }
@@ -374,7 +369,10 @@ mod tests {
 
     #[test]
     fn a_link_cannot_add_arguments() {
-        assert_eq!(quoted(r#"https://a/" --flag"#), r#""https://a/%22 --flag""#);
-        assert_eq!(quoted(r"https://a/\"), r#""https://a/\\""#);
+        let arguments = ["{target}".to_string()];
+        assert_eq!(
+            opening(&arguments, &without_quotes(r#"https://a/" --flag"#)),
+            r#""https://a/%22 --flag""#
+        );
     }
 }

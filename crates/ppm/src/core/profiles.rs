@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::app_list::{AppList, replace_json};
 use crate::core::config::{AppManifests, is_valid_app_id};
 use crate::core::layout::PortableLayout;
+use crate::core::registered::with_registered_links;
 use crate::core::relpath::RelativePath;
 use crate::core::wiring::{CommandName, Offer, OpenTarget, Target, Use, bindings};
 
@@ -329,39 +330,51 @@ impl Profiles {
     }
 
     /// What is wrong with the profiles, given the applications there are.
-    pub fn problems(&self, list: &AppList) -> Vec<String> {
-        self.profiles
-            .iter()
-            .flat_map(|(id, profile)| {
-                let apps = profile.apps.iter().filter_map(move |app_id| {
-                    Some(format!("Profile '{id}': {}", app_problem(list, app_id)?))
-                });
-                let icon = profile.badge.as_ref().and_then(Badge::problem);
-                let used = list.manifests.with_dependencies(&profile.apps);
-                let choices = profile.wiring.problems(&list.manifests, &used);
-                apps.chain(
-                    icon.into_iter()
-                        .chain(choices)
-                        .map(move |problem| format!("Profile '{id}': {problem}")),
-                )
-            })
+    pub fn problems(&self, list: &AppList, layout: &PortableLayout<'_>) -> Result<Vec<String>> {
+        self.with_their_applications(list, layout, |id, profile, manifests| {
+            let apps = profile
+                .apps
+                .iter()
+                .filter_map(move |app_id| Some(format!("Profile '{id}': {}", app_problem(list, app_id)?)));
+            let icon = profile.badge.as_ref().and_then(Badge::problem);
+            let used = manifests.with_dependencies(&profile.apps);
+            let choices = profile.wiring.problems(manifests, &used);
+            apps.chain(
+                icon.into_iter()
+                    .chain(choices)
+                    .map(move |problem| format!("Profile '{id}': {problem}")),
+            )
             .collect()
+        })
+    }
+
+    /// Everything `say` has to say about each profile, given the applications as they are in it.
+    fn with_their_applications(
+        &self,
+        list: &AppList,
+        layout: &PortableLayout<'_>,
+        say: impl Fn(&ProfileId, &Profile, &AppManifests) -> Vec<String>,
+    ) -> Result<Vec<String>> {
+        let mut said = Vec::new();
+        for (id, profile) in &self.profiles {
+            let manifests = with_registered_links(list.manifests.clone(), &layout.profile(id.as_str()))?;
+            said.extend(say(id, profile, &manifests));
+        }
+        Ok(said)
     }
 
     /// What several applications of a profile offer without the profile choosing one. It works, but
     /// maybe not as the user expects.
-    pub fn undecided(&self, list: &AppList) -> Vec<String> {
-        self.profiles
-            .iter()
-            .flat_map(|(id, profile)| {
-                let commands = undecided_in::<CommandName>(profile, &list.manifests);
-                let opens = undecided_in::<OpenTarget>(profile, &list.manifests);
-                commands
-                    .into_iter()
-                    .chain(opens)
-                    .map(move |hint| format!("Profile '{id}': {hint}"))
-            })
-            .collect()
+    pub fn undecided(&self, list: &AppList, layout: &PortableLayout<'_>) -> Result<Vec<String>> {
+        self.with_their_applications(list, layout, |id, profile, manifests| {
+            let commands = undecided_in::<CommandName>(profile, manifests);
+            let opens = undecided_in::<OpenTarget>(profile, manifests);
+            commands
+                .into_iter()
+                .chain(opens)
+                .map(move |hint| format!("Profile '{id}': {hint}"))
+                .collect()
+        })
     }
 }
 
@@ -540,7 +553,10 @@ mod tests {
         }}}))
         .expect("profiles");
 
-        let problems = profiles.problems(&list);
+        let root = tempfile::tempdir().expect("a root without a started application");
+        let problems = profiles
+            .problems(&list, &PortableLayout::new(root.path()))
+            .expect("the profiles are read");
 
         assert_eq!(problems.len(), 3, "{problems:?}");
         for (problem, named) in problems.iter().zip(["'runtime'", "'typo'", "badge.svg"]) {

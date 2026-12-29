@@ -7,6 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::core::config::{AppDefinition, AppManifests, is_valid_app_id};
+use crate::core::opens::Opens;
 use crate::core::profiles::Profile;
 use crate::core::relpath::RelativePath;
 
@@ -23,16 +24,17 @@ pub(crate) fn is_reserved_id(id: &str) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Provides {
-    /// The commands others may start, by name without `.exe`, and the `.exe` inside `target_dir`
-    /// that each one is.
+    /// The commands others may start, by name without `.exe`, and the program inside `target_dir`
+    /// that each one is: an `.exe`, or the publisher's script for it (`.cmd` or `.bat`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(with = "BTreeMap<String, String>")]
     pub commands: BTreeMap<CommandName, CommandProgram>,
     /// The links and files `executable` opens: URL schemes such as `https`, and file extensions such
-    /// as `.pdf`. It is given the link or path after `default_args`.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    #[schemars(with = "BTreeSet<String>")]
-    pub opens: BTreeSet<OpenTarget>,
+    /// as `.pdf`. It is given the link or path after `default_args`. For one that needs more, an
+    /// object names the arguments of each, with `{target}` for the link or path. Links an
+    /// application registers by itself need no entry.
+    #[serde(default, skip_serializing_if = "Opens::is_empty")]
+    pub opens: Opens,
 }
 
 impl Provides {
@@ -80,7 +82,7 @@ impl Offer for OpenTarget {
     }
 
     fn offered_by(app: &AppDefinition) -> impl Iterator<Item = &Self> {
-        app.provides.opens.iter()
+        app.provides.opens.targets()
     }
 
     fn choices(wiring: &Use) -> &BTreeMap<Self, String> {
@@ -141,9 +143,10 @@ impl TryFrom<String> for CommandName {
 
     fn try_from(name: String) -> Result<Self> {
         let name = name.to_lowercase();
-        if !is_valid_app_id(&name) || name.ends_with(".exe") {
+        let is_file = [".exe", ".cmd", ".bat"].iter().any(|kind| name.ends_with(kind));
+        if !is_valid_app_id(&name) || is_file {
             bail!(
-                "'{name}' is not the name of a command: use ASCII letters, digits, '.', '_' and '-', without '.exe'"
+                "'{name}' is not the name of a command: use ASCII letters, digits, '.', '_' and '-', without '.exe' or '.cmd'"
             );
         }
         Ok(Self(name))
@@ -198,11 +201,7 @@ impl From<OpenTarget> for String {
     }
 }
 
-/// The program behind a command.
-///
-/// # Why only `.exe`
-/// The command stands on `PATH` as an `.exe`, and callers write its arguments by the rules for one.
-/// `cmd.exe` reads those of a batch file differently, and would run parts of them as commands.
+/// The program behind a command: an `.exe`, or a script for `cmd.exe`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct CommandProgram(RelativePath);
@@ -211,6 +210,16 @@ impl CommandProgram {
     pub fn path(&self) -> &RelativePath {
         &self.0
     }
+
+    pub fn is_script(&self) -> bool {
+        has_extension(&self.0, &["cmd", "bat"])
+    }
+}
+
+fn has_extension(path: &RelativePath, extensions: &[&str]) -> bool {
+    path.as_path()
+        .extension()
+        .is_some_and(|found| extensions.iter().any(|wanted| found.eq_ignore_ascii_case(wanted)))
 }
 
 impl TryFrom<String> for CommandProgram {
@@ -218,12 +227,8 @@ impl TryFrom<String> for CommandProgram {
 
     fn try_from(path: String) -> Result<Self> {
         let path = RelativePath::try_from(path)?;
-        if !path
-            .as_path()
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
-        {
-            bail!("The command's program '{path}' is not an .exe file");
+        if !has_extension(&path, &["exe", "cmd", "bat"]) {
+            bail!("The command's program '{path}' is neither an .exe file nor a .cmd or .bat script");
         }
         Ok(Self(path))
     }
@@ -538,7 +543,8 @@ mod tests {
         for (commands, cause) in [
             (json!({"git.exe": "git.exe"}), "without '.exe'"),
             (json!({r"..\git": "git.exe"}), "not the name of a command"),
-            (json!({"code": "bin/code.cmd"}), "not an .exe file"),
+            (json!({"code.cmd": "bin/code.cmd"}), "without '.exe'"),
+            (json!({"code": "bin/code"}), "neither an .exe file"),
             (json!({"git": "../git.exe"}), "must stay inside"),
         ] {
             let error = serde_json::from_value::<Provides>(json!({"commands": commands}))

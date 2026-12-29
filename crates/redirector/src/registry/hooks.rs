@@ -3,10 +3,11 @@ use crate::ending::is_ending;
 use crate::registry::enumeration::{HostListing, KeyView, ValueOrigin, cached_view, merge};
 use crate::registry::handle_table::{KeyScope, get_handle_table, may_be_synthetic};
 use crate::registry::key_name;
-use crate::registry::store::{KeyResolution, ValueResolution, get_registry_store};
+use crate::registry::store::{ValueResolution, get_registry_store};
 use crate::winstr::{
     ansi_bytes_to_wide, ansi_to_string, to_ansi, to_wide, wide_bytes_to_ansi, wide_to_string,
 };
+use registry_overlay::KeyResolution;
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::ffi::c_void;

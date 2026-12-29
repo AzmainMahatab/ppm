@@ -30,8 +30,9 @@ use windows_sys::Win32::System::Registry::{REG_CREATED_NEW_KEY, REG_OPENED_EXIST
 use super::handle_table::{KeyScope, get_handle_table, may_be_synthetic};
 use super::hooks::{IN_REG_HOOK, host_read_access, overlay_path, resolve_full_key, value_bytes};
 use super::key_name;
-use super::store::{KeyResolution, ValueResolution, get_registry_store};
+use super::store::{ValueResolution, get_registry_store};
 use crate::detour::{guard_detour, hook_export, load_trampoline};
+use registry_overlay::KeyResolution;
 
 type FnNtCreateKey = unsafe extern "system" fn(
     *mut HANDLE,

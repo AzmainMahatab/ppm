@@ -167,6 +167,8 @@ enum Request {
         id: ProfileId,
         choices: Use,
     },
+    /// Shows who answers in the profile, to change it.
+    ChooseWhoAnswers,
     CheckForUpdates,
     RefreshCatalog,
     SetUp,
@@ -422,6 +424,7 @@ impl MainWindow {
             }
             Request::CheckForUpdates => self.check_for_updates(window, cx),
             Request::RefreshCatalog => self.refresh_catalog(window, cx),
+            Request::ChooseWhoAnswers => self.choose_who_answers(window, cx),
             Request::SetUp => self.set_up(window, cx),
         }
     }

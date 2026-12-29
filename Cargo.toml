@@ -10,6 +10,7 @@ members = [
     "crates/injection",
     "crates/profile",
     "crates/redirector",
+    "crates/registry-overlay",
     "crates/test-probe"
 ]
 # Intention: Mark ppm as the sole release candidate for bare root-level commands.

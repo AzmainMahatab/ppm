@@ -260,7 +260,9 @@ crates/ppm/src/
 │   ├── config.rs                   # AppManifests, AppDefinition (serde/schemars), reference checks
 │   ├── layout.rs                   # PortableLayout: the single owner of on-disk locations
 │   ├── log_file.rs                 # The rotating file under .ppm/logs each program writes to
+│   ├── opens.rs                    # The links and files an application opens, with the arguments for each
 │   ├── profiles.rs                 # Profiles, Profile (serde/schemars), checks against the AppList
+│   ├── registered.rs               # The links applications registered themselves in a profile - ADR-018
 │   ├── relpath.rs                  # Relative paths confined to their base directory
 │   ├── root.rs                     # Root Resolution
 │   ├── schema.rs                   # JSON Schema artifact writer
@@ -272,7 +274,8 @@ crates/ppm/src/
 │   ├── commands.rs                 # The profile's commands on PATH, and what opens links and files - ADR-017, ADR-018
 │   ├── init.rs                     # Workspace Scaffolding (.ppm/, Apps/, the default profile)
 │   ├── profiles.rs                 # Enables and disables applications; moves an older root over - ADR-015
-│   ├── runner.rs                   # Process Execution & Win32 Argument Quoting
+│   ├── runner.rs                   # Process Execution
+│   ├── scripts.rs                  # The commands that are scripts of their publisher - ADR-017
 │   ├── rights.rs                   # Ordinary User or Administrator - ADR-012
 │   ├── running.rs                  # Which installed applications run, and in which profile
 │   └── launcher.rs                 # Launcher Scripts: attached (console) or detached (GUI) by PE subsystem
@@ -305,6 +308,7 @@ crates/injection/                   # Shared by ppm (root launch) and redirector
     └── helper.rs                   # Helper-route handshake: the helper verifies, the injector confirms
 
 crates/profile/                     # The portable profile's folders and variables, shared by ppm and redirector
+crates/registry-overlay/            # A profile's registry layer: its data and how the journal is read, for ppm and redirector
 crates/command-shim/                # The program under each command's name in a profile, and its table - ADR-017
 crates/engine-x86/                  # redirector.dll built for i686, embedded by every ppm
 crates/engine-x64/                  # redirector.dll built for x86_64, embedded by ARM64 ppm

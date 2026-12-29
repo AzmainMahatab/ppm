@@ -324,15 +324,23 @@ fn own_version() -> Version {
 /// Writes `value` to `path` in one step, so that a reader or an interruption never meets half of
 /// it.
 pub fn replace_json(path: &Path, value: &impl Serialize) -> Result<()> {
+    let mut content = serde_json::to_vec_pretty(value)?;
+    content.push(b'\n');
+    replace_file(path, &content)
+}
+
+/// Replaces the content of `path` in one step.
+///
+/// # Why not `persist`
+/// It fails while another process reads the file. The standard library's rename does not.
+pub(crate) fn replace_file(path: &Path, content: &[u8]) -> Result<()> {
     let directory = path.parent().expect("invariant: the file lies in a folder");
-    let write = || -> Result<()> {
+    let replace = || -> std::io::Result<()> {
         let mut file = tempfile::NamedTempFile::new_in(directory)?;
-        file.write_all(&serde_json::to_vec_pretty(value)?)?;
-        file.write_all(b"\n")?;
-        file.persist(path)?;
-        Ok(())
+        file.write_all(content)?;
+        fs::rename(file.into_temp_path(), path)
     };
-    write().with_context(|| format!("Failed to write '{}'", path.display()))
+    replace().with_context(|| format!("Failed to write '{}'", path.display()))
 }
 
 #[cfg(test)]

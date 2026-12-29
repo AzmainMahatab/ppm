@@ -6214,6 +6214,7 @@ dependencies = [
  "probe-x86",
  "redirector",
  "regex",
+ "registry-overlay",
  "reqwest 0.13.5",
  "schemars",
  "semver",
@@ -6728,6 +6729,7 @@ dependencies = [
  "hex",
  "injection",
  "portable-profile",
+ "registry-overlay",
  "serde",
  "serde_json",
  "tempfile",
@@ -6831,6 +6833,15 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "registry-overlay"
+version = "0.4.0"
+dependencies = [
+ "hex",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "renderdoc-sys"

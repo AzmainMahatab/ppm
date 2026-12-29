@@ -33,9 +33,12 @@ an id, the user's entry counts. An entry defines an application:
 * Optional `requires_ppm`: the oldest `ppm` that can use this catalog entry.
 * Optional `administrator` (default `false`): start the application as administrator (3.5).
 * Optional `provides.commands`: the commands other applications of a profile may start, by name without
-  `.exe`, and the `.exe` inside `target_dir` that each one is. Ex: `{ "git": "cmd/git.exe" }`.
+  `.exe`, and the program inside `target_dir` that each one is: an `.exe`, or the publisher's script for it
+  (`.cmd` or `.bat`). Ex: `{ "git": "cmd/git.exe", "code": "bin/code.cmd" }`.
 * Optional `provides.opens`: the links and files `executable` opens for other applications of a profile, as URL
   schemes and file extensions. Ex: `["https", ".pdf"]`. It gets `default_args` and then the link or full path.
+  Where an application needs more, an object names the arguments of each, one of which holds `{target}` once.
+  Ex: `{ "zoommtg": ["--url={target}"] }`. Links an application registers by itself need no entry (2.3).
 
 `ppm schema` regenerates the JSON Schemas via `schemars`; `ppm validate` checks both lists
 together, and the profiles (2.3) against them.
@@ -101,7 +104,11 @@ application saves belongs to the profile it runs in.
   3. the application that offers it. Of several, the first by id; `ppm validate` names them.
 
   For a command nobody offers, `use.fallback` decides: `host` leaves the PC's programs on `PATH`, `none` only what lies in Windows' own folder. A program of the PC started this way runs in the profile. A command set to `none` fails with exit code 127 and says that the profile turned it off, and so does one whose chosen application is not installed. `ppm validate` fails for an application in `use` that the profile does not have or that does not offer the command.
+
+  A command that is a script gets the caller's arguments as that script would, also in a shell such as Git Bash when the publisher has a script without an extension beside it. Programs that look only for `.exe` files do not find it.
 - **Links and files** (ADR-018). What an application opens with the shell goes to the application of its profile that offers the URL scheme or file extension (`provides.opens`, 2), decided in the same order, with `use.opens` in the place of `use.commands`. The PC's own choice, also one its user made, does not count then. For what nobody offers, `"fallback": "host"` leaves the choice to the PC, and `none` allows only programs and Store apps in Windows' own folder (Ex: the Settings) and programs in the root. What is set to `none`, or whose chosen application is not installed, is answered as something no program is registered for (`ERROR_NO_ASSOCIATION`), and the engine's log says why. An application that asks Windows with `AssocQueryStringW` which program opens something is told the same. A program itself (`.exe`, `.com`, `.bat`, `.cmd`) and a folder are never directed.
+
+  An application also offers the links it registered in the profile itself (a class with `URL Protocol` in its registry layer), with the arguments it registered. They count from the next start of an application on, and wherever the root lies by then. What the entry says about the same link wins. File types an application registers are not taken over, and neither are links whose command does not start the entry's `executable`.
 - Both are brought up to date when an application of the profile starts.
 - `install` adds what was asked for to the profile, not the dependencies. `uninstall` takes the application out of every profile once no copy is left; `uninstall -p` takes it out of one, and removes the program when no other profile uses it. None of them touches `Profiles/`.
 - The root has a launcher for each installed application of each profile: `<app>.bat` starts it in the default profile, `<app>@<profile>.bat` in another.

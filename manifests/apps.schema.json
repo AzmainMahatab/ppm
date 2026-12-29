@@ -161,6 +161,26 @@
         "arm64"
       ]
     },
+    "Opens": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
     "PackageConfig": {
       "description": "How an installed package is unpacked.\n\n# Why a struct with a `type` discriminant instead of one enum variant per format\nSix of the seven formats carried an identical `extract_subpath` field, so the internally\ntagged enum repeated the same four-line serde attribute block six times. Worse, serde\nsilently ignores `deny_unknown_fields` for internally tagged enums, so a typo inside a\n`package` block was dropped without a word. A plain struct keeps the JSON shape\nbyte-for-byte identical and makes the strictness real instead of advertised.",
       "type": "object",
@@ -239,19 +259,15 @@
       "type": "object",
       "properties": {
         "commands": {
-          "description": "The commands others may start, by name without `.exe`, and the `.exe` inside `target_dir`\nthat each one is.",
+          "description": "The commands others may start, by name without `.exe`, and the program inside `target_dir`\nthat each one is: an `.exe`, or the publisher's script for it (`.cmd` or `.bat`).",
           "type": "object",
           "additionalProperties": {
             "type": "string"
           }
         },
         "opens": {
-          "description": "The links and files `executable` opens: URL schemes such as `https`, and file extensions such\nas `.pdf`. It is given the link or path after `default_args`.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "uniqueItems": true
+          "description": "The links and files `executable` opens: URL schemes such as `https`, and file extensions such\nas `.pdf`. It is given the link or path after `default_args`. For one that needs more, an\nobject names the arguments of each, with `{target}` for the link or path. Links an\napplication registers by itself need no entry.",
+          "$ref": "#/$defs/Opens"
         }
       },
       "additionalProperties": false

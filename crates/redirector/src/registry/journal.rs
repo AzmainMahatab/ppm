@@ -23,8 +23,7 @@
 //! wrote is what the next read of any other returns. A counter in shared memory tells whether
 //! there are any, so a read with nothing to adopt costs no file access.
 
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use registry_overlay::{JournalRecords, RegistryOp, VirtualRegistryData};
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -32,7 +31,6 @@ use std::sync::Arc;
 
 use crate::file_lock::FileLock;
 use crate::registry::change_counter::ChangeCounter;
-use crate::registry::store::{SerializedKey, VirtualRegistryData};
 
 // Intention: Compact once the journal is several times larger than the snapshot it collapses to.
 // Why: At 4x, at least three quarters of the file is ops that a later op already superseded, so
@@ -45,49 +43,6 @@ const COMPACTION_SIZE_RATIO: u64 = 4;
 // Why: One NTFS cluster. Below a single cluster the file occupies the same disk either way, so
 //      compaction buys nothing.
 const COMPACTION_FLOOR_BYTES: u64 = 4096;
-
-/// One durable mutation of the virtual registry.
-///
-/// Keys and value names are stored already normalized: the journal is the store's own log, not
-/// an external interface, so replay must reproduce exactly what the live mutation produced.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "op", rename_all = "snake_case")]
-pub(crate) enum RegistryOp {
-    /// The first record of a compacted journal: how many times it has been compacted.
-    ///
-    /// Why: the number is how a process notices that the content before its read position was
-    /// replaced. The length alone does not tell, once the journal has grown past that position.
-    Epoch {
-        number: u64,
-    },
-    /// A whole-hive image that *replaces* the reader's state.
-    ///
-    /// Written by compaction and by migration from the legacy `registry.json`. Replacing rather
-    /// than merging is what makes compaction exact: the snapshot already encodes every
-    /// tombstone and mask the collapsed ops produced.
-    Snapshot {
-        keys: HashMap<String, SerializedKey>,
-    },
-    CreateKey {
-        key: String,
-    },
-    SetValue {
-        key: String,
-        name: String,
-        val_type: u32,
-        data_hex: String,
-    },
-    DeleteValue {
-        key: String,
-        name: String,
-    },
-    DeleteKey {
-        key: String,
-    },
-    DeleteTree {
-        key: String,
-    },
-}
 
 /// The ops a journal read yielded.
 #[derive(Default)]
@@ -226,32 +181,21 @@ impl Journal {
         let start = if reset_first { 0 } else { self.replayed_to };
         reader.seek(SeekFrom::Start(start))?;
 
-        let mut ops = Vec::new();
-        let mut consumed = start;
-        let mut record = Vec::new();
-        loop {
-            record.clear();
-            reader.read_until(b'\n', &mut record)?;
-            // Only a terminated record is complete. An unterminated tail is one another process
-            // is still writing, so it is left to be read whole next time.
-            if record.last() != Some(&b'\n') {
-                break;
-            }
-            match serde_json::from_slice::<RegistryOp>(&record) {
-                Ok(op) => ops.push(op),
-                Err(_) if record.trim_ascii().is_empty() => {}
-                Err(e) => tracing::error!(
-                    "Registry journal '{}' holds an unparseable record at byte {consumed} ({e}); it is skipped",
-                    self.path.display()
-                ),
-            }
-            consumed += record.len() as u64;
-        }
+        let records = JournalRecords::read(&mut reader, |place, e| {
+            tracing::error!(
+                "Registry journal '{}' holds an unparseable record at byte {} ({e}); it is skipped",
+                self.path.display(),
+                start + place
+            )
+        })?;
 
         // Moved only once the whole read succeeded, so a failed one is repeated in full.
-        self.replayed_to = consumed;
+        self.replayed_to = start + records.length;
         self.epoch = epoch;
-        Ok(JournalRead { reset_first, ops })
+        Ok(JournalRead {
+            reset_first,
+            ops: records.ops,
+        })
     }
 
     /// Appends one op as a single line.
@@ -405,6 +349,8 @@ fn journal_path_for(snapshot_path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use registry_overlay::SerializedKey;
+    use std::collections::HashMap;
 
     fn snapshot_with(key: &str) -> HashMap<String, SerializedKey> {
         HashMap::from([(key.to_string(), SerializedKey::default())])

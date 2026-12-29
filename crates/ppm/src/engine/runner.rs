@@ -2,15 +2,18 @@ use crate::core::app_list::AppList;
 use crate::core::arch::CpuArch;
 use crate::core::config::{AppDefinition, AppManifests};
 use crate::core::layout::PortableLayout;
+use crate::core::opens::OpenArguments;
 use crate::core::profiles::{Profile, ProfileId, Profiles};
+use crate::core::registered::with_registered_links;
 use crate::core::wiring::{CommandName, Fallback, Offer, OpenTarget, Target, bindings};
-use crate::engine::commands::{SearchPath, own_variables, write_commands, write_openers};
+use crate::engine::commands::{Scripts, SearchPath, own_variables, write_commands, write_openers};
 use crate::engine::launcher::LaunchStyle;
 use crate::engine::profiles;
 use crate::engine::rights::{self, ConsoleWindow, OrdinaryUser, RUN_WITHOUT_ASKING};
+use crate::engine::scripts::Script;
 use crate::package::pe_info::is_console_executable;
 use anyhow::{Context, Result, bail};
-use command_shim::{Action, CommandTable, Handler, OpenTable};
+use command_shim::{Action, CommandTable, Handler, OpenTable, as_argument};
 use portable_profile::{
     BADGE_VARIABLE, HOST_FOLDER_VARIABLES, PROFILE_DIR_VARIABLE, PROFILE_VARIABLE, PortableProfile,
     ProfileFolder, ROOT_VARIABLE,
@@ -21,7 +24,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 /// Tells the engine which application a process belongs to.
@@ -109,7 +112,7 @@ pub fn start_app(
     let host_arch = CpuArch::current();
     profiles::prepare(root)?;
     let active = ActiveProfile::read(root, profile)?;
-    let manifests = AppList::read(root)?.manifests;
+    let manifests = with_registered_links(AppList::read(root)?.manifests, &active.folder)?;
 
     // 1. Resolve the program
     let resolved = if is_direct_executable_path(app_name_or_path) {
@@ -165,9 +168,7 @@ pub fn start_app(
         active: &active,
         host: host_arch,
     };
-    write_commands(&active.folder.commands(), &offers.commands()?)?;
-    let openers = offers.openers()?;
-    write_openers(&active.folder.openers(), &openers.table, &openers.programs)?;
+    offers.write()?;
     let templates = Templates::new(root, &active.folder, run_arch);
     let mut overrides = Vec::new();
     if !administrator {
@@ -237,6 +238,12 @@ struct Provider<'a> {
     arch: CpuArch,
 }
 
+#[derive(Default)]
+struct Commands {
+    programs: CommandTable,
+    scripts: Scripts,
+}
+
 struct Openers {
     table: OpenTable,
     /// The commands `table` starts, one for each application and named after it.
@@ -250,13 +257,39 @@ impl ProfileOffers<'_> {
         Some(Provider { app, arch })
     }
 
+    /// Brings the profile's commands, and what opens its links and files, up to date.
+    ///
+    /// # Why a lock
+    /// Applications of a profile are often started in the same moment, as when Windows signs in.
+    /// Each start would replace files another one is replacing, and fail.
+    fn write(&self) -> Result<()> {
+        let path = self.active.folder.system().join("offers.lock");
+        let lock = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .with_context(|| format!("Failed to open '{}'", path.display()))?;
+        // Held until the file is closed at the end of this function.
+        lock.lock()
+            .with_context(|| format!("Failed to lock '{}'", path.display()))?;
+        let commands = self.commands()?;
+        write_commands(
+            &self.active.folder.commands(),
+            &commands.programs,
+            &commands.scripts,
+        )?;
+        let openers = self.openers()?;
+        write_openers(&self.active.folder.openers(), &openers.table, &openers.programs)
+    }
+
     fn is_installed(&self, app: &AppDefinition) -> bool {
         app.installed_arch_for(self.root, self.host).is_some()
     }
 
     /// What each command of the profile does.
-    fn commands(&self) -> Result<CommandTable> {
-        let mut table = BTreeMap::new();
+    fn commands(&self) -> Result<Commands> {
+        let mut commands = Commands::default();
         for (command, binding) in
             bindings::<CommandName>(&self.active.profile, self.manifests, |app| self.is_installed(app))
         {
@@ -268,17 +301,29 @@ impl ProfileOffers<'_> {
                     let found = self.provider(id).and_then(|provider| {
                         let program = provider.app.provides.commands.get(command)?;
                         let folder = provider.app.app_dir_for_arch(self.root, provider.arch);
-                        Some((folder.join(program.path()), provider))
+                        Some((folder.join(program.path()), program.is_script(), provider))
                     });
-                    match found.filter(|(program, _)| program.is_file()) {
+                    match found.filter(|(program, ..)| program.is_file()) {
                         None => Action::Refuse(self.not_found(id)),
-                        Some((program, provider)) => self.start(id, program, &provider)?,
+                        Some((program, false, provider)) => Action::Start {
+                            env: self.variables(id, &provider)?,
+                            program,
+                        },
+                        Some((program, true, provider)) => {
+                            match Script::calling(&program, &self.variables(id, &provider)?, self.root) {
+                                Err(reason) => Action::Refuse(reason),
+                                Ok(script) => {
+                                    commands.scripts.insert(command.as_str().to_string(), script);
+                                    continue;
+                                }
+                            }
+                        }
                     }
                 }
             };
-            table.insert(command.as_str().to_string(), action);
+            commands.programs.0.insert(command.as_str().to_string(), action);
         }
-        Ok(CommandTable(table))
+        Ok(commands)
     }
 
     /// Who opens which links and files.
@@ -293,17 +338,18 @@ impl ProfileOffers<'_> {
                 Target::Nobody => Handler::Refuse(self.turned_off()),
                 Target::App(id) => {
                     let found = self.provider(id).and_then(|provider| {
-                        let is_offered = provider.app.provides.opens.contains(target);
+                        let arguments = provider.app.provides.opens.arguments(target)?;
                         let program = provider.app.executable_for_arch(self.root, provider.arch)?;
-                        (is_offered && program.is_file()).then_some((program, provider))
+                        let arguments = self.opening_arguments(&provider, arguments);
+                        program.is_file().then_some((program, arguments, provider))
                     });
                     match found {
                         None => Handler::Refuse(self.not_found(id)),
-                        Some((program, provider)) => {
+                        Some((program, arguments, provider)) => {
                             // Windows ignores the case of file names, and so does the program that is copied.
                             let name = id.to_lowercase();
-                            let arguments = self.default_arguments(&provider);
-                            programs.insert(name.clone(), self.start(id, program, &provider)?);
+                            let env = self.variables(id, &provider)?;
+                            programs.insert(name.clone(), Action::Start { program, env });
                             Handler::Start {
                                 program: self.active.folder.openers().join(format!("{name}.exe")),
                                 arguments,
@@ -323,23 +369,22 @@ impl ProfileOffers<'_> {
         })
     }
 
-    fn start(&self, id: &str, program: PathBuf, provider: &Provider<'_>) -> Result<Action> {
+    /// What the caller's variables are changed to for a command or opener of `provider`.
+    fn variables(&self, id: &str, provider: &Provider<'_>) -> Result<BTreeMap<String, String>> {
         let templates = Templates::new(self.root, &self.active.folder, provider.arch);
         let env = provider.app.env.clone().unwrap_or_default();
         let all = application_variables(self.root, self.manifests, self.active, &env, id, &templates)?;
-        Ok(Action::Start {
-            program,
-            env: own_variables(all, &env, APP_NAME_VARIABLE),
-        })
+        Ok(own_variables(all, &env, APP_NAME_VARIABLE))
     }
 
-    fn default_arguments(&self, provider: &Provider<'_>) -> String {
+    /// All arguments an application opens something with: its own ones, then those for the target.
+    fn opening_arguments(&self, provider: &Provider<'_>, arguments: &OpenArguments) -> Vec<String> {
         let templates = Templates::new(self.root, &self.active.folder, provider.arch);
-        let arguments = provider.app.default_args.iter().flatten();
-        arguments
-            .map(|argument| quote_win32_arg(&templates.expand(argument)))
-            .collect::<Vec<_>>()
-            .join(" ")
+        let default = provider.app.default_args.iter().flatten();
+        default
+            .chain(arguments.iter())
+            .map(|argument| templates.expand(argument))
+            .collect()
     }
 
     fn turned_off(&self) -> String {
@@ -464,7 +509,7 @@ fn start_through_administrator(
         .chain(detached)
         .chain([app_id])
         .chain(user_args.iter().map(String::as_str))
-        .map(quote_win32_arg)
+        .map(as_argument)
         .collect();
     let process = rights::start_ppm_as_administrator(root, &arguments.join(" "), console)?;
     Ok(StartedApp {
@@ -666,7 +711,7 @@ fn launch_injected(
     let mut cmd_line_str = format!("\"{}\"", exe_path.display());
     for arg in args {
         cmd_line_str.push(' ');
-        cmd_line_str.push_str(&quote_win32_arg(arg));
+        cmd_line_str.push_str(&as_argument(arg));
     }
     let mut cmd_line_wide: Vec<u16> = OsStr::new(&cmd_line_str)
         .encode_wide()
@@ -752,42 +797,6 @@ fn launch_injected(
         process,
         executable: exe_path.to_path_buf(),
     })
-}
-
-fn quote_win32_arg(arg: &str) -> String {
-    if arg.is_empty() {
-        return "\"\"".to_string();
-    }
-    if !arg.contains([' ', '\t', '"']) {
-        return arg.to_string();
-    }
-    let mut quoted = String::with_capacity(arg.len() + 2);
-    quoted.push('"');
-    let mut backslashes = 0;
-    for c in arg.chars() {
-        match c {
-            '\\' => backslashes += 1,
-            '"' => {
-                for _ in 0..backslashes * 2 + 1 {
-                    quoted.push('\\');
-                }
-                backslashes = 0;
-                quoted.push('"');
-            }
-            _ => {
-                for _ in 0..backslashes {
-                    quoted.push('\\');
-                }
-                backslashes = 0;
-                quoted.push(c);
-            }
-        }
-    }
-    for _ in 0..backslashes * 2 {
-        quoted.push('\\');
-    }
-    quoted.push('"');
-    quoted
 }
 
 #[cfg(test)]

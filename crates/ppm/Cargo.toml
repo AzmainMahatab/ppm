@@ -32,6 +32,7 @@ injection = { path = "../injection" }
 minisign-verify.workspace = true
 msi.workspace = true
 portable-profile = { path = "../profile" }
+registry-overlay = { path = "../registry-overlay" }
 object = { workspace = true, features = ["read_core", "pe", "std"] }
 regex.workspace = true
 reqwest = { workspace = true, features = ["blocking", "json"] }

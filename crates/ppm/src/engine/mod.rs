@@ -5,3 +5,4 @@ pub mod profiles;
 mod rights;
 pub mod runner;
 pub mod running;
+mod scripts;
