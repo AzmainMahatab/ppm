@@ -123,7 +123,7 @@
     - [x] R66c2 Manage profiles — the window creates a profile, changes its name, badge and apps, and makes it the default. [details](docs/roadmap/R66.md#r66c2-manage-profiles)
     - [x] R66c3 Choose who answers — the window shows who answers each command and opens each link and file, marks what was left to chance, and lets the user choose. [details](docs/roadmap/R66.md#r66c3-choose-who-answers)
 - [x] R68 The catalog's applications offer their commands and links — in a profile with applications from the catalog, `gh`, `git` and links work between them without entries of the user's own. [details](docs/roadmap/R68.md#r68-the-catalogs-applications-offer-their-commands-and-links)
-- [~] R69 Commands and links that need arguments — `code` works from the applications of a profile, and links that VS Code and Zoom register reach them. [details](docs/roadmap/R69.md#r69-commands-and-links-that-need-arguments)
+- [x] R69 Commands and links that need arguments — `code` works from the applications of a profile, and links that VS Code and Zoom register reach them. [details](docs/roadmap/R69.md#r69-commands-and-links-that-need-arguments)
 
 ## Desktop application
 
