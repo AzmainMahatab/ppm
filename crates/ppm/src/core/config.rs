@@ -134,8 +134,9 @@ impl AppDefinition {
 
     /// Whether the entry is a runtime that other applications use, not an application to open.
     ///
-    /// Why `global_env` counts too: an older `ppm` needs an `executable` in every entry, so the
-    /// published catalog marks its runtimes only by that field.
+    /// Why `global_env` counts too: a folder from `ppm` 0.3 is moved into a profile with the catalog it
+    /// holds, where runtimes have an `executable`. Taken for an application, a runtime would be listed
+    /// in the profile, which the next catalog makes invalid.
     pub fn is_runtime(&self) -> bool {
         self.executable.is_none() || self.global_env.is_some()
     }
