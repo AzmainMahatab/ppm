@@ -5,8 +5,8 @@
 //! several ways to open one that this engine does not intercept. Two names for one key would file
 //! an application's settings where its next read does not look.
 
+use crate::locks::LazyLock;
 use std::ffi::c_void;
-use std::sync::LazyLock;
 
 use windows_sys::Wdk::System::Registry::{KeyNameInformation, NtQueryKey};
 use windows_sys::Win32::Foundation::HANDLE;

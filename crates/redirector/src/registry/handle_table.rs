@@ -1,6 +1,5 @@
-use parking_lot::RwLock;
+use crate::locks::{LazyLock, RwLock};
 use std::collections::HashMap;
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use windows_sys::Win32::Foundation::HANDLE;
 

@@ -21,13 +21,12 @@
 //! Only the software key storage for the user is: keys of a security chip, of Windows Hello and of
 //! the whole PC belong to that PC.
 
+use crate::locks::{LazyLock, Mutex};
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::io;
-use std::sync::LazyLock;
 use std::sync::atomic::AtomicPtr;
 
-use parking_lot::Mutex;
 use windows_sys::Win32::Foundation::{
     NTE_BAD_KEY_STATE, NTE_BAD_KEYSET, NTE_BUFFER_TOO_SMALL, NTE_EXISTS, NTE_FAIL, NTE_INVALID_PARAMETER,
     SetLastError,

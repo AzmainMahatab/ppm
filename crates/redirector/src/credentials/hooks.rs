@@ -1,14 +1,13 @@
 use crate::credentials::vault::{VaultCredential, get_vault};
 use crate::detour::{guard_detour, hook_export, load_trampoline};
+use crate::locks::{LazyLock, Mutex};
 use crate::winstr::{ansi_to_string, to_ansi, wide_to_string};
 use crate::{BOOL, FALSE, TRUE};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::ffi::c_void;
-use std::sync::LazyLock;
 use std::sync::atomic::AtomicPtr;
 
-use parking_lot::Mutex;
 use windows_sys::Win32::Foundation::{
     ERROR_NOT_ENOUGH_MEMORY, ERROR_NOT_FOUND, ERROR_WRITE_FAULT, FILETIME, SetLastError,
 };

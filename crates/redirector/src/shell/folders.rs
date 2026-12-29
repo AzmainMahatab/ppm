@@ -10,13 +10,13 @@
 //! except that `ProgramData` is where the application's own variable of that name says.
 
 use crate::detour::{guard_detour, hook_export, load_trampoline};
+use crate::locks::LazyLock;
 use crate::registry::hooks::asking_host;
 use crate::winstr::{alloc_cotask_wide_string, path_to_wide, to_ansi, wide_to_path};
 use crate::{BOOL, FALSE, TRUE};
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::path::{Component, Path, PathBuf};
-use std::sync::LazyLock;
 use std::sync::atomic::AtomicPtr;
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_INSUFFICIENT_BUFFER, GetLastError, HANDLE, HMODULE, HWND, S_OK, SetLastError,

@@ -11,8 +11,8 @@
 //!
 //! All are refused with an error their callers know. See ADR-011 for why they are not redirected.
 
+use crate::locks::LazyLock;
 use std::ffi::c_void;
-use std::sync::OnceLock;
 use std::sync::atomic::AtomicPtr;
 
 use windows_sys::Win32::Foundation::{E_ACCESSDENIED, E_FAIL, HANDLE};
@@ -67,8 +67,7 @@ unsafe fn refused_starter(class: *const GUID) -> Option<&'static str> {
 }
 
 pub(crate) fn runs_as_administrator() -> bool {
-    static ELEVATED: OnceLock<bool> = OnceLock::new();
-    *ELEVATED.get_or_init(|| {
+    static ELEVATED: LazyLock<bool> = LazyLock::new(|| {
         let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
         let mut length = 0;
         // SAFETY: the pseudo-handle names this process's token and needs no closing; the buffer is
@@ -90,7 +89,8 @@ pub(crate) fn runs_as_administrator() -> bool {
             return true;
         }
         elevation.TokenIsElevated != 0
-    })
+    });
+    *ELEVATED
 }
 
 /// The bindings' `GUID` has no equality of its own.

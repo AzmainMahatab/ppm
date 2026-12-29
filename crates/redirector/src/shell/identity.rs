@@ -1,10 +1,10 @@
 use crate::detour::{ReenterGuard, hook_export, load_trampoline};
+use crate::locks::LazyLock;
 use crate::paths::init_paths;
 use crate::winstr::wide_to_string;
 use portable_profile::Namespace;
 use std::cell::Cell;
 use std::ffi::c_void;
-use std::sync::LazyLock;
 use std::sync::atomic::AtomicPtr;
 use windows_sys::core::HRESULT;
 

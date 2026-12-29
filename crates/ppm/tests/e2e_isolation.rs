@@ -392,14 +392,28 @@ impl FixtureApplications {
     }
 
     fn run(&self, app: &str, arguments: &[&str]) -> Output {
-        Command::new(self.env.root().join("ppm.exe"))
+        let mut command = Command::new(self.env.root().join("ppm.exe"));
+        command
             .args(["run", app])
             .args(arguments)
             .current_dir(self.env.root())
-            .env("PPM_ROOT", self.env.root())
-            .output()
-            .expect("Failed to run ppm")
+            .env("PPM_ROOT", self.env.root());
+        self.env.output_within_limit(command, app)
     }
+}
+
+/// Windows stops the other threads of a process that ends, also one that holds a lock of the engine.
+#[test]
+#[cfg(windows)]
+fn an_application_ends_while_its_threads_use_the_registry() {
+    let fixtures = FixtureApplications::new(false);
+    let output = fixtures.run(FixtureApplications::WINDOWED, &["--end-busy"]);
+    assert_eq!(
+        output.status.code(),
+        Some(7),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 /// Builds the .NET fixture with the compiler every Windows has.

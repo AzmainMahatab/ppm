@@ -1,6 +1,9 @@
 //! The body the fixture applications share. Each is an ordinary small program of one kind (windowed,
 //! demanding administrator rights) that reports how it was started.
 
+#[path = "busy.rs"]
+mod busy;
+
 use std::ffi::CString;
 use std::path::Path;
 use std::process::Command;
@@ -30,12 +33,23 @@ const START: &str = "--start";
 /// did not start it, with the error the shell left.
 const ASK: &str = "--ask";
 
+/// Has the fixture start itself many times with [`BE_BUSY`] and check how each one ends.
+const END_BUSY: &str = "--end-busy";
+
+/// Has the fixture end while its other threads use the registry.
+const BE_BUSY: &str = "--be-busy";
+
 /// Writes the report to `<program name>.txt` in the user profile, as a windowed program has no
 /// console to print it to, and ends the process.
 pub(crate) fn run() -> ! {
     let program = std::env::current_exe().expect("the fixture's own path");
-    let profile = std::env::var_os("USERPROFILE").expect("USERPROFILE");
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    match arguments.as_slice() {
+        [flag] if flag == END_BUSY => std::process::exit(busy::end_many(&program)),
+        [flag] if flag == BE_BUSY => busy::end(),
+        _ => {}
+    }
+    let profile = std::env::var_os("USERPROFILE").expect("USERPROFILE");
 
     // SAFETY: takes no arguments and only reads this process's token.
     let administrator = unsafe { IsUserAnAdmin() } != 0;

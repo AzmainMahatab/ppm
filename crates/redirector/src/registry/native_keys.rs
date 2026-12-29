@@ -10,8 +10,8 @@
 //! A wait for changes to a key does not end when the application changes the overlay. A transaction
 //! is not kept: its changes count at once and stay when it is rolled back.
 
+use crate::locks::LazyLock;
 use std::ffi::c_void;
-use std::sync::OnceLock;
 use std::sync::atomic::AtomicPtr;
 
 use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
@@ -397,8 +397,7 @@ unsafe extern "system" fn hook_nt_duplicate_object(
 /// A key of the host that answers in place of one it does not have, for what the overlay does not
 /// record: who may use a key, and a wait for changes.
 fn stand_in() -> Option<HANDLE> {
-    static SOFTWARE: OnceLock<usize> = OnceLock::new();
-    let key = *SOFTWARE.get_or_init(|| {
+    static SOFTWARE: LazyLock<usize> = LazyLock::new(|| {
         let mut key: HKEY = std::ptr::null_mut();
         // SAFETY: a plain open of a key every user has; it stays open for the life of the process.
         let status = {
@@ -412,7 +411,7 @@ fn stand_in() -> Option<HANDLE> {
         get_handle_table().close_handle(key.cast());
         key as usize
     });
-    (key != 0).then_some(key as HANDLE)
+    (*SOFTWARE != 0).then_some(*SOFTWARE as HANDLE)
 }
 
 /// `handle`, or the host key that answers for it.

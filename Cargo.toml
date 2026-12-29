@@ -59,7 +59,6 @@ minisign-verify = "0.3"
 msi = "0.11"
 # Why defaults off: ppm only reads PE headers; the writers and other formats are dead weight.
 object = { version = "0.41", default-features = false }
-parking_lot = "0.13"
 regex = "1.13"
 reqwest = "0.13"
 schemars = { version = "1.2", features = ["semver1"] }

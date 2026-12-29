@@ -190,6 +190,7 @@ crates/redirector/src/
 ├── paths.rs                        # Path Resolution (the profile's Home/ and system/, .ppm/logs/)
 ├── running.rs                      # Marks the Process as Running in its Profile
 ├── detour.rs                       # Hook Attach, Re-Entrancy Guard & Export-Resolution Seam
+├── ending.rs                       # What the engine may do while its process ends - ADR-019
 ├── winstr.rs                       # Win16 String, UTF-16 Encoding & COM-Task Allocators
 ├── persist.rs                      # Loud-Failure JSON State Persistence (load/persist)
 ├── file_lock.rs                    # Lock Between Processes for Replaceable State Files
@@ -227,6 +228,7 @@ crates/redirector/src/
 │   └── hooks.rs                    # Cred* API Detours
 │
 ├── instance.rs                     # Names of a single instance, per profile - ADR-016
+├── locks.rs                        # The engine's locks, which never wait for a stopped thread - ADR-019
 ├── startup.rs                      # Refuses what would have Windows start a program - ADR-011
 │
 └── shell/                            # Shell & Profile Isolation

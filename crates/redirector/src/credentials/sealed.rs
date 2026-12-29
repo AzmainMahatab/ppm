@@ -14,6 +14,7 @@ use aes_gcm::aead::{Aead, Generate, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
 
 use crate::file_lock::FileLock;
+use crate::locks::Mutex;
 
 /// Starts every blob of the engine. Windows' own start with `01 00 00 00 D0 8C 9D DF`.
 const MARK: &[u8; 8] = b"PPMSEAL\x01";
@@ -47,6 +48,10 @@ impl Sealer {
         if let Some(sealer) = SEALER.get() {
             return Ok(sealer);
         }
+        // Why: one thread at a time asks for the key's file lock, which its owner holds against this
+        // process too.
+        static MAKING: Mutex<()> = Mutex::new(());
+        let _making = MAKING.lock();
         let key = KeyFile::new(crate::paths::init_paths().system_dir.join("secrets.key")).read_or_create()?;
         Ok(SEALER.get_or_init(|| Self::new(&key)))
     }

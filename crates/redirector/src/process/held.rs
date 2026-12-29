@@ -8,8 +8,8 @@
 
 use super::hooks::helper_create_process;
 use crate::detour::{guard_detour, hook_export, load_trampoline};
+use crate::locks::Mutex;
 use injection::{ImportDirectory, import_directory, inject_suspended};
-use parking_lot::Mutex;
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::io;

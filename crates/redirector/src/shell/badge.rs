@@ -1,4 +1,5 @@
 use super::badge_icon;
+use crate::locks::LazyLock;
 use crate::paths::init_paths;
 use crate::winstr::to_wide;
 use crate::{BOOL, FALSE, TRUE};
@@ -6,7 +7,6 @@ use portable_profile::Badge;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::c_void;
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, S_OK, WPARAM};
 use windows_sys::Win32::System::Com::{

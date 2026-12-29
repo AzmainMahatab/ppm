@@ -1,12 +1,12 @@
+use crate::locks::{LazyLock, Mutex, RwLock};
 use crate::registry::change_counter::ChangeCounter;
 use crate::registry::journal::{Journal, RegistryOp};
 use crate::registry::user_folders;
-use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, RwLockReadGuard};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SerializedValue {

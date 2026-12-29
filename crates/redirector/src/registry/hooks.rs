@@ -1,6 +1,7 @@
 use crate::detour::{ReenterGuard, guard_detour, hook_export, load_trampoline, try_load_trampoline};
+use crate::ending::is_ending;
 use crate::registry::enumeration::{HostListing, KeyView, ValueOrigin, cached_view, merge};
-use crate::registry::handle_table::{KeyScope, get_handle_table};
+use crate::registry::handle_table::{KeyScope, get_handle_table, may_be_synthetic};
 use crate::registry::key_name;
 use crate::registry::store::{KeyResolution, ValueResolution, get_registry_store};
 use crate::winstr::{
@@ -1493,6 +1494,14 @@ fn delete_tree_virtually(api: &str, hkey: HKEY, subkey: &str) -> i32 {
 unsafe extern "system" fn hook_reg_close_key(hkey: HKEY) -> i32 {
     let real_fn: FnRegCloseKey = unsafe { std::mem::transmute(load_trampoline(&REAL_REG_CLOSE_KEY)) };
     guard_detour!(&IN_REG_HOOK, unsafe { real_fn(hkey) }, {
+        // Why: libraries close their keys while the process ends, when what the engine keeps about
+        // them no longer matters and may be locked for good.
+        if is_ending() {
+            return match may_be_synthetic(hkey.cast()) {
+                true => ERROR_SUCCESS as i32,
+                false => unsafe { real_fn(hkey) },
+            };
+        }
         // The cached listing is keyed by handle value, and handle values are reused: a stale
         // entry would answer the next key opened at this address.
         crate::registry::enumeration::forget(hkey as usize);

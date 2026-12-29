@@ -1,10 +1,13 @@
+use crate::locks::LazyLock;
 use crate::winstr::to_wide;
 use portable_profile::{BADGE_VARIABLE, Badge, PROFILE_DIR_VARIABLE, ProfileFolder, ROOT_VARIABLE};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::filter::dynamic_filter_fn;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 #[derive(Debug, Clone)]
 pub struct PathConfig {
@@ -142,6 +145,10 @@ fn init_worker_guard() -> WorkerGuard {
         .with_env_filter(filter)
         .with_target(false)
         .with_thread_ids(true)
+        .finish()
+        // Why: the thread that writes the file has been stopped by then, and the formatter panics when
+        // it finds its thread-local buffer destroyed.
+        .with(dynamic_filter_fn(|_, _| !crate::ending::is_ending()))
         .try_init();
 
     guard

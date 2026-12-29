@@ -2,13 +2,12 @@
 //!
 //! Kept readable, like the credentials: whoever holds the root can use them (SPEC 3.2).
 
+use crate::locks::{LazyLock, Mutex};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
-use std::sync::LazyLock;
 
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::file_lock::FileLock;

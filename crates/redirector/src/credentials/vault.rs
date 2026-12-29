@@ -12,12 +12,11 @@
 //! secrets never reach the host credential manager, and the real user's secrets never reach the
 //! application. Treat the deployment volume itself as the secret.
 
-use parking_lot::Mutex;
+use crate::locks::{LazyLock, Mutex};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
-use std::sync::LazyLock;
 
 use crate::file_lock::FileLock;
 

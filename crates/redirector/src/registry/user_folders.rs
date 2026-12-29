@@ -9,9 +9,9 @@
 //! The answers name the portable root, whose path changes with the drive. They are worked out in
 //! each process and never recorded; a value the application writes itself shadows them.
 
+use crate::locks::LazyLock;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
 use windows_sys::Win32::Foundation::ERROR_SUCCESS;
 use windows_sys::Win32::System::Registry::{

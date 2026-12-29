@@ -12,9 +12,9 @@
 //! subtle - can be tested directly.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
-use parking_lot::Mutex;
+use crate::locks::{LazyLock, Mutex};
 
 use crate::registry::store::{OverlayKeyView, normalize_val_name, normalized_segment};
 

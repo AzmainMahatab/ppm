@@ -12,12 +12,11 @@
 //!
 //! See ADR-016.
 
+use crate::locks::{LazyLock, RwLock};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
-use parking_lot::RwLock;
 use portable_profile::Namespace;
 use windows_sys::Win32::Foundation::{HANDLE, HMODULE};
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;

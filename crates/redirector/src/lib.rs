@@ -1,8 +1,10 @@
 pub mod credentials;
 pub mod detour;
+mod ending;
 pub(crate) mod file_lock;
 pub(crate) mod host_modules;
 pub mod instance;
+mod locks;
 pub mod paths;
 pub(crate) mod persist;
 pub mod process;
@@ -85,6 +87,7 @@ pub unsafe extern "system" fn DllMain(
             }
 
             // Initialize every isolation boundary: registry, process spawning, credentials, shell, startup
+            ending::init_hooks();
             registry::init_hooks();
             process::init_hooks();
             credentials::init_hooks();
