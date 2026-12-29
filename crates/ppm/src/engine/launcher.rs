@@ -116,19 +116,29 @@ impl<'a> Launcher<'a> {
     }
 }
 
-/// Opens an installed application in the default profile, from a program that has no console of its
-/// own.
+/// Opens an installed application in `profile`, or the default one, from a program that has no
+/// console of its own.
 ///
 /// A console application opens in a new terminal through its launcher, and the terminal stays when
 /// the application ends: a command such as `gh` prints and exits, and its output would vanish
 /// with the window.
-pub fn open(root: &Path, app_id: &str, app: &AppDefinition) -> Result<()> {
+pub fn open(root: &Path, profile: Option<&ProfileId>, app_id: &str, app: &AppDefinition) -> Result<()> {
     match launch_style(root, app) {
-        LaunchStyle::Detached => start_app(root, None, app_id, &[], LaunchStyle::Detached).map(drop),
+        LaunchStyle::Detached => start_app(
+            root,
+            profile.map(ProfileId::as_str),
+            app_id,
+            &[],
+            LaunchStyle::Detached,
+        )
+        .map(drop),
         LaunchStyle::Attached => {
-            let launcher = Launcher {
-                app_id,
-                profile: None,
+            let launcher = match profile {
+                None => Launcher {
+                    app_id,
+                    profile: None,
+                },
+                Some(profile) => Launcher::new(app_id, profile, &Profiles::read(root)?),
             };
             let launcher = root.join(launcher.write(root, app)?);
             open_terminal(root, &launcher)

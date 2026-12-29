@@ -127,8 +127,14 @@ impl MainWindow {
         if let Some(job_state) = self.job_state(&app.id) {
             return state(job_state);
         }
+        // Without profiles every installed application is in use.
+        let is_used = self.profile().is_none_or(|(_, profile)| profile.uses(&app.id));
         if app.installed.is_some() {
-            return state("Installed".into());
+            return match is_used {
+                true => state("Installed".into()),
+                // Its files are here for another profile already.
+                false => self.render_job_button("add", "Add", Task::Add, app, cx),
+            };
         }
         if let Some(withheld) = &app.withheld {
             return state(withheld.clone());
@@ -136,16 +142,28 @@ impl MainWindow {
         if !app.is_available {
             return state("Not for this computer".into());
         }
+        self.render_job_button("install", "Install", Task::Install, app, cx)
+    }
+
+    fn render_job_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        task: Task,
+        app: &App,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
         let job = Job {
             app_id: app.id.clone(),
             app_name: app.name.clone(),
-            task: Task::Install,
+            task,
+            profile: self.profile_id(),
         };
-        Button::new(SharedString::from(format!("install-{}", app.id)))
+        Button::new(SharedString::from(format!("{id}-{}", app.id)))
             .small()
             .outline()
-            .label("Install")
-            .accessibility_label(format!("Install {}", app.name))
+            .label(label)
+            .accessibility_label(format!("{label} {}", app.name))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.choose(Request::Run(job.clone()), window, cx);
             }))

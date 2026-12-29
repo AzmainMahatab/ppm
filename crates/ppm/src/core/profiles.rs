@@ -199,6 +199,11 @@ impl From<BadgeLabel> for String {
 }
 
 impl Profile {
+    /// What the user calls the profile, whose id is `id`.
+    pub fn shown_name<'a>(&'a self, id: &'a ProfileId) -> &'a str {
+        self.name.as_deref().unwrap_or(id.as_str())
+    }
+
     pub fn uses(&self, app_id: &str) -> bool {
         self.apps.iter().any(|enabled| enabled == app_id)
     }

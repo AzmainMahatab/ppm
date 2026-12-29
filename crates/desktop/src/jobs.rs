@@ -13,7 +13,9 @@ use gpui_kit::SharedString;
 use ppm::core::app_list::AppList;
 use ppm::core::arch::CpuArch;
 use ppm::core::config::AppDefinition;
-use ppm::engine::launcher::remove_stale_launchers;
+use ppm::core::profiles::ProfileId;
+use ppm::engine::launcher::{generate_launchers, remove_stale_launchers};
+use ppm::engine::profiles;
 use ppm::package::http::HttpClients;
 use ppm::package::install::{
     Cancelled, CycleStep, InstallObserver, InstallOutcome, InstallRequest, InstallStage, ReinstallPolicy,
@@ -26,13 +28,38 @@ pub(crate) struct Job {
     pub(crate) app_id: SharedString,
     pub(crate) app_name: SharedString,
     pub(crate) task: Task,
+    /// The profile it was asked for in, or `None` for the default one.
+    pub(crate) profile: Option<ProfileId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Task {
     Install,
+    /// An application that is installed joins the profile.
+    Add,
     Update,
+    /// It leaves the profile and stays installed for the others.
+    Remove,
+    /// It leaves every profile, and its files are removed.
     Uninstall,
+}
+
+impl Task {
+    /// Everything else takes a moment and is not worth stopping.
+    pub(crate) fn has_download(self) -> bool {
+        matches!(self, Self::Install | Self::Update)
+    }
+
+    /// What is happening while it runs.
+    pub(crate) fn verb(self) -> &'static str {
+        match self {
+            Self::Install => "Installing",
+            Self::Add => "Adding",
+            Self::Update => "Updating",
+            Self::Remove => "Removing",
+            Self::Uninstall => "Uninstalling",
+        }
+    }
 }
 
 /// Where a job stands: an application may bring others it needs, so the one at work is named.
@@ -75,7 +102,9 @@ impl Job {
         let reporter = Reporter::new(cancel, progress);
         let result = match self.task {
             Task::Install => self.install(root, list, host, &reporter),
+            Task::Add => self.add(root, list),
             Task::Update => self.update(root, list, &reporter),
+            Task::Remove => self.remove(root, list),
             Task::Uninstall => self.uninstall(root, list),
         };
         match result {
@@ -86,6 +115,24 @@ impl Job {
                 JobOutcome::Failed(reporter.failure().unwrap_or_else(|| format!("{error:#}").into()))
             }
         }
+    }
+
+    fn profile(&self) -> Option<&str> {
+        self.profile.as_ref().map(ProfileId::as_str)
+    }
+
+    fn add(&self, root: &Path, list: &AppList) -> Result<()> {
+        let app_id = self.app_id.to_string();
+        profiles::enable_installed(root, &list.manifests, self.profile(), std::iter::once(&app_id))?;
+        generate_launchers(root, &list.manifests).map(drop)
+    }
+
+    fn remove(&self, root: &Path, list: &AppList) -> Result<()> {
+        let profile = self
+            .profile()
+            .context("An app is only removed from a profile that was chosen")?;
+        profiles::disable(root, Some(profile), &self.app_id)?;
+        remove_stale_launchers(root, &list.manifests)
     }
 
     fn install(&self, root: &Path, list: &AppList, host: CpuArch, reporter: &Reporter) -> Result<()> {
@@ -103,7 +150,7 @@ impl Job {
             &InstallRequest {
                 app: &self.app_id,
                 archs: &[arch],
-                profile: None,
+                profile: self.profile(),
                 policy: ReinstallPolicy::SkipWhenCurrent,
             },
             reporter,

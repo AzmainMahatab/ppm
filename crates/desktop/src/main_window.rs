@@ -21,6 +21,7 @@ use gpui_kit::{
     Task, Window,
 };
 use ppm::core::arch::CpuArch;
+use ppm::core::profiles::{Profile, ProfileId};
 use ppm::engine::running::RunningApps;
 use ppm::engine::{init, launcher};
 use ppm::package::catalog::CatalogSource;
@@ -56,6 +57,8 @@ pub(crate) struct MainWindow {
     host: CpuArch,
     page: Page,
     library: LibraryState,
+    /// The profile the user switched to. Until then it is the default one.
+    chosen_profile: Option<ProfileId>,
     icons: IconCache,
     running: RunningApps,
     /// Applications being started: their first process does not exist yet.
@@ -124,13 +127,13 @@ struct ActiveJob {
 }
 
 impl ActiveJob {
-    /// An application is never left half unpacked, and removing one takes a moment.
+    /// An application is never left half unpacked, and everything without a download takes a moment.
     fn can_be_cancelled(&self) -> bool {
         let is_unpacking = self
             .progress
             .as_ref()
             .is_some_and(|progress| progress.stage == InstallStage::Unpacking);
-        self.job.task != jobs::Task::Uninstall && !is_unpacking && !self.cancel.is_set()
+        self.job.task.has_download() && !is_unpacking && !self.cancel.is_set()
     }
 }
 
@@ -145,7 +148,10 @@ struct Problem {
 /// Something the user asked for and may ask for again.
 #[derive(Clone)]
 enum Request {
-    Open(SharedString),
+    Open {
+        app_id: SharedString,
+        profile: Option<ProfileId>,
+    },
     Run(Job),
     CheckForUpdates,
     RefreshCatalog,
@@ -206,6 +212,7 @@ impl MainWindow {
             host: CpuArch::current(),
             page: Page::MyApps,
             library: LibraryState::Reading,
+            chosen_profile: None,
             icons: IconCache::default(),
             running: RunningApps::default(),
             opening: BTreeSet::new(),
@@ -292,11 +299,39 @@ impl MainWindow {
         self.running.is_running(id)
     }
 
-    /// Whether it runs in the profile this window opens applications in.
-    fn is_open(&self, id: &str) -> bool {
+    /// The profile the window shows and opens applications in. A root from before profiles has none.
+    fn profile(&self) -> Option<(&ProfileId, &Profile)> {
+        let profiles = self.library()?.profiles.as_ref()?;
+        // The chosen one may be gone: the user can edit the file as well.
+        let chosen = self
+            .chosen_profile
+            .as_ref()
+            .and_then(|id| profiles.profiles.get_key_value(id));
+        Some(chosen.unwrap_or_else(|| profiles.default_profile()))
+    }
+
+    fn profile_id(&self) -> Option<ProfileId> {
+        self.profile().map(|(id, _)| id.clone())
+    }
+
+    fn switch_profile(&mut self, id: ProfileId, cx: &mut Context<'_, Self>) {
+        self.chosen_profile = Some(id);
+        // Another list, which starts at its top.
+        self.my_apps_scroll = ScrollHandle::new();
+        cx.notify();
+    }
+
+    /// Whether more than one profile uses the application.
+    fn is_shared(&self, app_id: &str) -> bool {
         self.library()
-            .and_then(|library| library.profile.as_ref())
-            .is_some_and(|profile| self.running.is_running_in(id, profile.as_str()))
+            .and_then(|library| library.profiles.as_ref())
+            .is_some_and(|profiles| profiles.users_of(app_id).count() > 1)
+    }
+
+    /// Whether the application runs in the profile shown.
+    fn is_open(&self, app_id: &str) -> bool {
+        self.profile()
+            .is_some_and(|(id, _)| self.running.is_running_in(app_id, id.as_str()))
     }
 
     /// The version an installed application can be updated to.
@@ -352,7 +387,7 @@ impl MainWindow {
 
     fn request(&mut self, request: Request, window: &mut Window, cx: &mut Context<'_, Self>) {
         match request {
-            Request::Open(id) => self.open(&id, cx),
+            Request::Open { app_id, profile } => self.open(&app_id, profile, cx),
             Request::Run(job) => self.enqueue(job, window, cx),
             Request::CheckForUpdates => self.check_for_updates(window, cx),
             Request::RefreshCatalog => self.refresh_catalog(window, cx),
@@ -371,7 +406,7 @@ impl MainWindow {
 
 /// Opening applications.
 impl MainWindow {
-    fn open(&mut self, id: &SharedString, cx: &mut Context<'_, Self>) {
+    fn open(&mut self, id: &SharedString, profile: Option<ProfileId>, cx: &mut Context<'_, Self>) {
         let Some(library) = self.library() else {
             return;
         };
@@ -386,8 +421,8 @@ impl MainWindow {
         cx.spawn(async move |this, cx| {
             let opened = cx
                 .background_spawn({
-                    let (id, app) = (id.clone(), app.clone());
-                    async move { launcher::open(&root, &id, &app) }
+                    let (id, app, profile) = (id.clone(), app.clone(), profile.clone());
+                    async move { launcher::open(&root, profile.as_ref(), &id, &app) }
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -397,7 +432,7 @@ impl MainWindow {
                     this.report(
                         format!("{} did not open", app.name),
                         format!("{error:#}"),
-                        Request::Open(id),
+                        Request::Open { app_id: id, profile },
                     );
                 }
                 this.refresh_running(cx);
@@ -417,11 +452,11 @@ impl MainWindow {
         let Some(library) = self.library() else {
             return;
         };
-        let mut matches = my_apps::shown(library, &query);
+        let mut matches = my_apps::shown(library, self.profile(), &query);
         if let (Some(app), None) = (matches.next(), matches.next()) {
             let id = app.id.clone();
             drop(matches);
-            self.open(&id, cx);
+            self.open(&id, self.profile_id(), cx);
         }
     }
 }
@@ -501,6 +536,8 @@ impl MainWindow {
             JobOutcome::Failed(detail) => {
                 let title = match job.task {
                     jobs::Task::Install => format!("{} was not installed", job.app_name),
+                    jobs::Task::Add => format!("{} was not added", job.app_name),
+                    jobs::Task::Remove => format!("{} was not removed", job.app_name),
                     jobs::Task::Update => format!("{} was not updated", job.app_name),
                     jobs::Task::Uninstall => format!("{} was not uninstalled", job.app_name),
                 };
@@ -578,6 +615,7 @@ impl MainWindow {
                 app_id: app.id.clone(),
                 app_name: app.name.clone(),
                 task: jobs::Task::Update,
+                profile: None,
             })
             .partition(|job| self.is_running(&job.app_id));
         for job in jobs {

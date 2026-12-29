@@ -173,3 +173,55 @@ async fn an_application_for_a_newer_ppm_is_shown_without_a_way_to_install_it(cx:
         })
         .expect("window");
 }
+
+#[gpui_kit::test]
+async fn each_profile_shows_its_own_applications(cx: &mut TestAppContext) {
+    let root = portable_root(&["Alpha", "Beta"]);
+    let file = PortableLayout::new(root.path()).profiles();
+    let profiles = serde_json::json!({ "default": "home", "profiles": {
+        "home": {"apps": ["alpha", "beta"]}, "work": {"name": "At work", "apps": ["alpha"]}
+    }});
+    std::fs::write(&file, profiles.to_string()).expect("profiles");
+    let apps_of = |id: &str| {
+        let read = std::fs::read_to_string(&file).expect("profiles");
+        let read: serde_json::Value = serde_json::from_str(&read).expect("JSON");
+        read["profiles"][id]["apps"].clone()
+    };
+    let window = open_window(cx, root.path()).await;
+    cx.wait_for(window, PATIENCE, |window, _| {
+        window.try_find("open-beta").is_some()
+    })
+    .await;
+
+    act(cx, window, |window, cx| window.click("profile", cx));
+    act(cx, window, |window, cx| window.press("up", cx));
+    act(cx, window, |window, cx| window.press("enter", cx));
+    cx.wait_for(window, PATIENCE, |window, _| {
+        window.try_find("open-beta").is_none() && window.try_find("open-alpha").is_some()
+    })
+    .await;
+
+    // Installed for the other profile, Beta needs no download here.
+    act(cx, window, |window, cx| window.press("ctrl-2", cx));
+    act(cx, window, |window, cx| window.click("add-beta", cx));
+    cx.wait_for(window, PATIENCE, |window, _| {
+        window.try_find("add-beta").is_none()
+    })
+    .await;
+    assert_eq!(apps_of("work"), serde_json::json!(["alpha", "beta"]));
+    assert!(root.path().join("beta@work.bat").is_file());
+
+    // Before the last command of the menu, Uninstall.
+    act(cx, window, |window, cx| window.press("ctrl-1", cx));
+    act(cx, window, |window, cx| window.click("menu-alpha", cx));
+    act(cx, window, |window, cx| window.press("up", cx));
+    act(cx, window, |window, cx| window.press("up", cx));
+    act(cx, window, |window, cx| window.press("enter", cx));
+    cx.wait_for(window, PATIENCE, |window, _| {
+        window.try_find("open-alpha").is_none()
+    })
+    .await;
+    assert_eq!(apps_of("work"), serde_json::json!(["beta"]));
+    assert_eq!(apps_of("home"), serde_json::json!(["alpha", "beta"]));
+    assert!(root.path().join("alpha.bat").is_file(), "it stays installed");
+}

@@ -14,25 +14,32 @@ use gpui_kit::{
 use super::{MainWindow, Page, Request, view};
 use crate::jobs::{Job, Task};
 use crate::library::{App, Installed, Library};
+use ppm::core::profiles::{Profile, ProfileId};
 
 /// In logical pixels. Why 48: the size Windows' own icon views call "medium", which every icon
 /// is drawn for.
 pub(super) const ICON_SIZE: f32 = 48.;
 const TILE_WIDTH: f32 = 136.;
 
-/// The installed applications that match `query`, without the parts they only need to run.
-pub(super) fn shown<'a>(library: &'a Library, query: &'a str) -> impl Iterator<Item = &'a App> {
+/// The installed applications of `profile` that match `query`, without the parts they only need to
+/// run.
+pub(super) fn shown<'a>(
+    library: &'a Library,
+    profile: Option<(&'a ProfileId, &'a Profile)>,
+    query: &'a str,
+) -> impl Iterator<Item = &'a App> {
     library
         .apps
         .iter()
         .filter(|app| app.installed.is_some() && !app.is_component)
+        .filter(move |app| profile.is_none_or(|(_, profile)| profile.uses(&app.id)))
         .filter(move |app| app.matches(query))
 }
 
 impl MainWindow {
     pub(super) fn render_my_apps(&self, library: &Library, cx: &mut Context<'_, Self>) -> AnyElement {
         let query = self.query(cx);
-        if shown(library, "").next().is_none() {
+        if shown(library, self.profile(), "").next().is_none() {
             return view::message(
                 "No apps yet",
                 "Apps you add live in this folder, together with their settings.",
@@ -43,7 +50,7 @@ impl MainWindow {
             )
             .into_any_element();
         }
-        let tiles: Vec<AnyElement> = shown(library, &query)
+        let tiles: Vec<AnyElement> = shown(library, self.profile(), &query)
             .filter_map(|app| Some(self.render_tile(app, app.installed.as_ref()?, cx)))
             .collect();
         if tiles.is_empty() {
@@ -111,7 +118,7 @@ impl MainWindow {
             .hover(|tile| tile.bg(theme.list_hover))
             .active(|tile| tile.bg(theme.secondary_active))
             .focus_visible(|tile| tile.border_color(theme.ring))
-            .on_click(cx.listener(move |this, _, _, cx| this.open(&id, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.open(&id, this.profile_id(), cx)))
             .child(render_icon(installed, cx))
             .child(
                 div()
@@ -227,6 +234,9 @@ struct AppMenu {
     app: App,
     installed: Installed,
     newer_version: Option<SharedString>,
+    profile: Option<ProfileId>,
+    /// Whether another profile uses it too.
+    is_shared: bool,
     /// A job is working on it: starting or changing it now would get in the way.
     is_busy: bool,
 }
@@ -238,6 +248,8 @@ impl AppMenu {
             app: app.clone(),
             installed: installed.clone(),
             newer_version: window.newer_version(&app.id).cloned(),
+            profile: window.profile_id(),
+            is_shared: window.is_shared(&app.id),
             is_busy: window.job_of(&app.id).is_some(),
         }
     }
@@ -256,7 +268,13 @@ impl AppMenu {
         let directory = self.installed.directory.clone();
         popup
             .when(!self.app.is_component, |popup| {
-                popup.item(self.item("Open", Request::Open(self.app.id.clone())))
+                popup.item(self.item(
+                    "Open",
+                    Request::Open {
+                        app_id: self.app.id.clone(),
+                        profile: self.profile.clone(),
+                    },
+                ))
             })
             .when_some(self.newer_version.as_ref(), |popup, version| {
                 popup.item(self.item(
@@ -273,6 +291,9 @@ impl AppMenu {
                 popup.item(PopupMenuItem::link("Website", homepage))
             })
             .separator()
+            .when(self.is_shared, |popup| {
+                popup.item(self.item("Remove from this profile", Request::Run(self.job(Task::Remove))))
+            })
             .item(
                 self.item("Uninstall…", Request::Run(self.job(Task::Uninstall)))
                     .danger(),
@@ -284,6 +305,7 @@ impl AppMenu {
             app_id: self.app.id.clone(),
             app_name: self.app.name.clone(),
             task,
+            profile: self.profile.clone(),
         }
     }
 

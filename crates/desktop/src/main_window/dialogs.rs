@@ -14,7 +14,8 @@ impl MainWindow {
             return self.request(request, window, cx);
         };
         match job.task {
-            Task::Install => self.request(request, window, cx),
+            // Leaving a profile keeps the files, and what was saved there, and can be undone at once.
+            Task::Install | Task::Add | Task::Remove => self.request(request, window, cx),
             // Windows does not replace or remove the files of a running application.
             Task::Update if self.is_running(&job.app_id) => {
                 close_first(&job.app_name, "update", window, cx);
@@ -23,19 +24,31 @@ impl MainWindow {
                 close_first(&job.app_name, "uninstall", window, cx);
             }
             Task::Update => self.request(request, window, cx),
-            Task::Uninstall => confirm_uninstall(job.clone(), cx.weak_entity(), window, cx),
+            Task::Uninstall => {
+                let is_shared = self.is_shared(&job.app_id);
+                confirm_uninstall(job.clone(), is_shared, cx.weak_entity(), window, cx);
+            }
         }
     }
 }
 
-fn confirm_uninstall(job: Job, main_window: WeakEntity<MainWindow>, window: &mut Window, cx: &mut App) {
+fn confirm_uninstall(
+    job: Job,
+    is_shared: bool,
+    main_window: WeakEntity<MainWindow>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let kept = "Its settings and your files stay in the Profiles folder, ready if you install it again.";
+    let description = SharedString::from(match is_shared {
+        true => format!("It is removed from all your profiles. {kept}"),
+        false => kept.to_string(),
+    });
     window.open_alert_dialog(cx, move |dialog, _, _| {
         let (job, main_window) = (job.clone(), main_window.clone());
         dialog
             .title(format!("Uninstall {}?", job.app_name))
-            .description(
-                "Its settings and your files stay in the Profiles folder, ready if you install it again.",
-            )
+            .description(description.clone())
             .ok_text("Uninstall")
             .ok_variant(ButtonVariant::Danger)
             .show_cancel(true)
@@ -94,6 +107,8 @@ pub(super) fn confirm_closing(
 ) {
     let doing = match job.task {
         Task::Install => "installed",
+        Task::Add => "added",
+        Task::Remove => "removed",
         Task::Update => "updated",
         Task::Uninstall => "uninstalled",
     };

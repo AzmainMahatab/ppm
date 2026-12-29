@@ -13,7 +13,6 @@ use ppm::package::downloader::DownloadProgress;
 use ppm::package::install::InstallStage;
 
 use super::{ActiveJob, LibraryState, MainWindow, Problem, Updates, dialogs};
-use crate::jobs::Task;
 
 const HEIGHT: f32 = 44.;
 
@@ -72,7 +71,7 @@ impl MainWindow {
                     )
                 }),
         )
-        .when(active.job.task != Task::Uninstall, |bar| {
+        .when(active.job.task.has_download(), |bar| {
             bar.child(
                 Button::new("cancel-job")
                     .small()
@@ -194,11 +193,7 @@ impl MainWindow {
         let Some(active) = self.active.as_ref().filter(|active| active.job == *job) else {
             return Some("Waiting".into());
         };
-        let verb = match job.task {
-            Task::Install => "Installing",
-            Task::Update => "Updating",
-            Task::Uninstall => "Uninstalling",
-        };
+        let verb = job.task.verb();
         // Whole percents of what is downloading now, which may be something the application needs.
         let percent = active.downloaded_share().map(|share| (share * 100.) as u32);
         Some(match percent {
@@ -226,12 +221,7 @@ impl ActiveJob {
             return format!("Cancelling {}", self.job.app_name).into();
         }
         let Some(progress) = &self.progress else {
-            return match self.job.task {
-                Task::Install => format!("Installing {}", self.job.app_name),
-                Task::Update => format!("Updating {}", self.job.app_name),
-                Task::Uninstall => format!("Uninstalling {}", self.job.app_name),
-            }
-            .into();
+            return format!("{} {}", self.job.task.verb(), self.job.app_name).into();
         };
         let name = &progress.app_name;
         match progress.stage {

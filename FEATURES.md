@@ -43,17 +43,20 @@ application's `env` and the `global_env` of the runtimes the profile uses, with
 * **Links and files stay in the profile**: a link or file an application opens goes to the application of its
   profile that offers its URL scheme or file extension, whatever the PC's default is, with the same choices.
 
-The window uses the default profile.
+The window starts in the default profile and can switch to another.
 
 ## Desktop Window
 
 `ppm-desktop.exe` covers daily use without a console:
 
-* **My apps** shows every installed application with its own icon. A click opens it through the
+* **Profiles**: with several, a switch beside the search field chooses the one the window shows, opens applications in
+  and changes. It leaves the default profile as it is.
+* **My apps** shows every installed application of the profile with its own icon. A click opens it through the
   same isolation as `ppm run`; a console application opens in a terminal that stays open. A mark
-  shows which applications are running in the profile the window uses.
+  shows which applications are running in that profile. One that other profiles use too can be removed from this one alone.
 * **Add apps** lists the current catalog and your own entries. Installs queue up, show their progress, and can be cancelled
-  while they download; what an application needs comes along.
+  while they download; what an application needs comes along. One that is installed for another profile is added without
+  a download.
 * **Updates** are looked for on request and installed one by one or all together. A running
   application is never updated or removed: the window asks to close it first.
 * **First start**: a folder that is not set up yet can be set up from the window.

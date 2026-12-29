@@ -3,17 +3,23 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle};
 use gpui_kit::component::input::Input;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tab::TabBar;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, TitleBar, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Window, div, px,
+    Anchor, AnyElement, Context, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, SharedString, Styled as _, Window, div, px,
 };
 
+use ppm::core::profiles::ProfileId;
+
 use super::{FocusSearch, LibraryState, MainWindow, Page, ShowAddApps, ShowMyApps};
+
+/// The most a profile's name takes from the header. Why 200: about 25 characters, more than a name needs.
+const PROFILE_WIDTH: f32 = 200.;
 
 impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
@@ -63,17 +69,63 @@ impl MainWindow {
                     })),
             )
             .child(
-                div().w(px(220.)).child(
-                    Input::new(&self.search)
-                        .aria_label("Search apps")
-                        .cleanable(true)
-                        .prefix(
-                            Icon::new(IconName::Search)
-                                .small()
-                                .text_color(cx.theme().muted_foreground),
+                h_flex()
+                    .min_w_0()
+                    .gap_3()
+                    .children(self.render_profile_switch(cx))
+                    .child(
+                        div().w(px(220.)).min_w(px(120.)).child(
+                            Input::new(&self.search)
+                                .aria_label("Search apps")
+                                .cleanable(true)
+                                .prefix(
+                                    Icon::new(IconName::Search)
+                                        .small()
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
                         ),
-                ),
+                    ),
             )
+    }
+
+    /// The profile the pages are about. With only one there is nothing to choose.
+    fn render_profile_switch(&self, cx: &mut Context<'_, Self>) -> Option<impl IntoElement + use<>> {
+        let profiles = &self.library()?.profiles.as_ref()?.profiles;
+        let (current, profile) = self.profile()?;
+        if profiles.len() < 2 {
+            return None;
+        }
+        let name = SharedString::from(profile.shown_name(current).to_string());
+        let choices: Vec<(ProfileId, SharedString, bool)> = profiles
+            .iter()
+            .map(|(id, profile)| {
+                let name = profile.shown_name(id).to_string();
+                (id.clone(), name.into(), id == current)
+            })
+            .collect();
+        let main_window = cx.weak_entity();
+        Some(
+            Button::new("profile")
+                .outline()
+                .accessibility_label(format!("Profile: {name}"))
+                .max_w(px(PROFILE_WIDTH))
+                .child(div().min_w_0().truncate().child(name))
+                .icon(IconName::CircleUser)
+                .dropdown_caret(true)
+                .dropdown_menu_with_anchor(Anchor::TopRight, move |popup, _, _| {
+                    choices.iter().fold(popup, |popup, (id, name, is_current)| {
+                        let (id, main_window) = (id.clone(), main_window.clone());
+                        popup.item(PopupMenuItem::new(name.clone()).checked(*is_current).on_click(
+                            move |_, _, cx| {
+                                // An error means the window has closed.
+                                main_window
+                                    .update(cx, |this, cx| this.switch_profile(id.clone(), cx))
+                                    .ok();
+                            },
+                        ))
+                    })
+                }),
+        )
     }
 
     fn render_page(&self, cx: &mut Context<'_, Self>) -> AnyElement {
