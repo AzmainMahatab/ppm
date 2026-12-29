@@ -567,7 +567,7 @@ fn an_application_runs_in_two_profiles_at_once_and_each_is_told_apart() {
 fn applications_find_the_commands_of_their_own_profile() {
     let env = TestEnvironment::new();
     env.deploy_binary("Caller", "caller.exe");
-    env.deploy_binary("Tool", "tool.exe");
+    let tool = env.deploy_binary("Tool", "tool.exe");
     let on_the_pc = env.root().parent().expect("a folder").join("of the pc");
     fs::create_dir(&on_the_pc).expect("a folder of the PC");
     fs::copy(&env.test_probe_exe, on_the_pc.join("peer.exe")).expect("the PC's peer");
@@ -590,7 +590,7 @@ fn applications_find_the_commands_of_their_own_profile() {
         } })
         .to_string(),
     );
-    let scripts = env.root().join(r"Apps\x64\Tool\bin");
+    let scripts = tool.with_file_name("bin");
     fs::create_dir(&scripts).expect("the publisher's folder");
     fs::write(scripts.join("tool.cmd"), "@\"%~dp0..\\tool.exe\" %*\r\n").expect("the publisher's script");
     let with_tool = serde_json::json!(["caller", "tool"]);
@@ -703,7 +703,7 @@ fn applications_find_the_commands_of_their_own_profile() {
 fn applications_open_links_and_files_with_the_ones_of_their_profile() {
     let env = TestEnvironment::new();
     env.deploy_binary("Caller", "caller.exe");
-    env.deploy_binary("Reader", "reader.exe");
+    let reader_program = env.deploy_binary("Reader", "reader.exe");
     let entry = |folder: &str, program: &str| {
         serde_json::json!({
             "name": "N", "target_dir": folder, "executable": program,
@@ -776,8 +776,7 @@ fn applications_open_links_and_files_with_the_ones_of_their_profile() {
 
     // What an application registers itself counts from the next start on.
     let class = r"HKCU\Software\Classes\ppm-own";
-    let program = env.root().join(r"Apps\x64\Reader\reader.exe");
-    let command = format!("\"{}\" --own -- \"%1\"", program.display());
+    let command = format!("\"{}\" --own -- \"%1\"", reader_program.display());
     let open = format!(r"{class}\shell\open\command");
     for value in [
         &[class, "/v", "URL Protocol", "/d", "", "/f"][..],
