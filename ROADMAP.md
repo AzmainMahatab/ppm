@@ -152,7 +152,7 @@
 - [~] S7 OBS Studio in the catalog — OBS Studio can be installed and opened from the list. ⏸ since 2026-12-28: a ppm release that starts applications in their program's folder. [details](docs/roadmap/S7.md#s7-obs-studio-in-the-catalog)
 - [ ] S8 A live check of children started with other credentials — `CreateProcessWithLogonW` is checked on a disposable CI machine without harming a user's master keys. [details](docs/roadmap/S8.md#s8-a-live-check-of-children-started-with-other-credentials)
 - [ ] S9 A real Chromium in the automated checks — an engine change that ends the processes showing an application's pages fails a check. [details](docs/roadmap/S9.md#s9-a-real-chromium-in-the-automated-checks)
-- [~] S10 An application sometimes does not end — an application whose threads are busy ends with its own exit code, every time. [details](docs/roadmap/S10.md#s10-an-application-sometimes-does-not-end)
+- [x] S10 An application sometimes does not end — an application whose threads are busy ends with its own exit code, every time. [details](docs/roadmap/S10.md#s10-an-application-sometimes-does-not-end)
 
 ## Library candidates
 
